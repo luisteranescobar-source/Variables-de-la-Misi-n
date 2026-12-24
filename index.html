@@ -3,492 +3,540 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VARIABLES DE LA MISIÓN — Terreno, CCMM y COC/CMOC (ME 1-132)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <title>VARIABLES DE LA MISIÓN — Terreno, CCMM y CMOC</title>
+
+  <!-- Librerías CDN (compatibles con file:/// y GitHub Pages) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="styles.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
 
-  <!-- PORTADA -->
-  <div id="landingPage">
+  <!-- PORTADA DE INICIO -->
+  <div id="landing-screen">
     <div class="landing-card">
-      <div class="landing-badge">ME 1-132 PICB · ME 30-32 · ARQUITECTURA MODULAR</div>
-      <h1>VARIABLES DE LA MISIÓN</h1>
-      <p>Sistema táctico web para Estudio de Terreno (DEM real), Condiciones Meteorológicas (CCMM) y Calco Modificado de Obstáculos Combinados (COC / CMOC), con exportación independiente y general a Google Earth (KMZ) y PDF Ejecutivo.</p>
+      <div class="landing-badge">DOCTRINA EP • ME 1-132 (PICB) / ME 30-32</div>
+      <h1 class="landing-title">VARIABLES DE LA MISIÓN</h1>
+      <p class="landing-sub">
+        Sistema táctico web para el análisis del <b>Terreno</b> (Relieve DEM, Vegetación, Transportes e Hidrografía),
+        <b>Condiciones Meteorológicas (CCMM)</b> y confección del <b>Calco Modificado de Obstáculos Combinados (CMOC)</b>.
+      </p>
       <div class="landing-grid">
         <div class="landing-feat">
-          <h3>1. TERRENO (Relieve)</h3>
-          <p>AO por clic o UTM, pendientes Horn (AWS Terrarium), Vegetación manual, Vías OSM (selector táctico/completo) e Hidrografía.</p>
+          <h4>1. Estudio de Terreno</h4>
+          <p>Trazado georreferenciado del AO (UTM/WGS84), cálculo real de pendientes (A Pie, Ruedas, Orugas), vegetación manual, vías e hidrografía.</p>
         </div>
         <div class="landing-feat">
-          <h3>2. CCMM (Clima y Luz)</h3>
-          <p>Open-Meteo + Caudal GloFAS arrastrable, Datos del Tema Base editables, Tabla de Visibilidad PNG/SVG y Matriz Semáforo.</p>
+          <h4>2. CCMM y Visibilidad</h4>
+          <p>Clima y caudal fluvial en vivo, Datos del Tema Base editables, Tabla de Visibilidad 24h (PNG/SVG) y Matriz Semáforo doctrinal.</p>
         </div>
         <div class="landing-feat">
-          <h3>3. COC / CMOC</h3>
-          <p>Corredores de ancho dinámico, DDAA envolventes, Cotas Dominantes, Campos de Tiro + Zonas de Muerte, Cubiertas/Abrigos y Puntos Críticos.</p>
+          <h4>3. COC / CMOC</h4>
+          <p>Corredores de Movilidad dinámicos, agrupación en DDAA, Campos de Tiro y Zonas de Muerte automáticas, Cubiertas/Abrigos y Puntos Críticos.</p>
         </div>
       </div>
-      <button id="btnEnterApp" class="btn-start" type="button">INICIAR ESTUDIO TÁCTICO →</button>
+      <button class="btn-start" onclick="enterApp()">INICIAR VARIABLES DE LA MISIÓN</button>
     </div>
   </div>
 
-  <!-- APP SHELL -->
-  <div id="appShell" class="hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <button id="btnToggleSidebar" class="btn mobile-only" type="button">☰ Panel</button>
-        <button id="btnBackLanding" class="btn desktop-only" type="button">← Portada</button>
-        <div class="desktop-only" style="margin-left:4px;">
-          <div class="brand-title">VARIABLES DE LA MISIÓN</div>
-          <div class="brand-sub mono">ME 1-132 · ME 30-32</div>
-        </div>
+  <!-- BARRA SUPERIOR -->
+  <header>
+    <div class="brand-box">
+      <button class="btn-hdr" onclick="document.getElementById('landing-screen').style.display='flex'">← Portada</button>
+      <div>
+        <div class="brand-title">VARIABLES DE LA MISIÓN</div>
+        <div class="brand-sub">ME 1-132 (PICB) • ME 30-32</div>
       </div>
+    </div>
 
-      <nav class="topbar-center">
-        <button class="tab-btn active" data-tab="terreno" type="button">1. TERRENO</button>
-        <button class="tab-btn" data-tab="ccmm" type="button">2. CCMM</button>
-        <button class="tab-btn" data-tab="cmoc" type="button">3. COC / CMOC</button>
-      </nav>
+    <div class="nav-tabs">
+      <button class="tab-btn active" data-tab="terreno" onclick="switchTab('terreno')">1. TERRENO</button>
+      <button class="tab-btn" data-tab="ccmm" onclick="switchTab('ccmm')">2. CCMM</button>
+      <button class="tab-btn" data-tab="cmoc" onclick="switchTab('cmoc')">3. COC / CMOC</button>
+    </div>
 
-      <div class="topbar-right">
-        <button id="btnSaveJson" class="btn btn-purple" type="button" title="Guardar proyecto .json">Guardar</button>
-        <button id="btnLoadJson" class="btn" type="button" title="Cargar proyecto .json">Cargar</button>
-        <input id="inputLoadJson" type="file" accept=".json" class="hidden" />
-        <button id="btnExportAllKMZ" class="btn btn-blue desktop-only" type="button">KMZ Terreno</button>
-        <button id="btnExportPDF" class="btn btn-amber" type="button">PDF</button>
-      </div>
-    </header>
+    <div class="header-actions">
+      <button class="btn-hdr" onclick="saveProjectJSON()">💾 Guardar .JSON</button>
+      <button class="btn-hdr" onclick="triggerLoadProjectJSON()">📂 Cargar .JSON</button>
+      <input type="file" id="file-load-json" accept=".json" style="display:none" onchange="handleLoadProjectJSON(event)" />
+      <a class="btn-hdr" href="https://www.idep.gob.pe/geovisor/VisorDeMapas-3D/" target="_blank">IDEP 3D ↗</a>
+      <button class="btn-hdr primary" onclick="exportKmzTerrenoGeneral()">Exportar KMZ Terreno</button>
+      <button class="btn-hdr warn" onclick="exportReportPDF()">Exportar PDF</button>
+    </div>
+  </header>
 
-    <main class="workspace">
-      <!-- ==================== INTERFAZ 1: TERRENO ==================== -->
-      <section id="view-terreno" class="tab-view">
-        <aside id="sidebarTerreno" class="sidebar">
+  <!-- ESPACIO DE TRABAJO -->
+  <div class="workspace">
 
-          <!-- ACORDEÓN 1: AO -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accAO" type="button">
-              <span>🟢 1. ÁREA DE OPERACIONES (AO)</span>
-              <span id="badgeAO" class="acc-badge">0 pts</span>
-            </button>
-            <div id="accAO" class="acc-body">
-              <button id="btnDrawAO" class="btn btn-green btn-full" type="button">Trazar AO en Mapa (Clic)</button>
-              <div class="grid-2">
-                <button id="btnTestAO" class="btn" type="button">AO Prueba (Chosica)</button>
-                <button id="btnClearAO" class="btn btn-red" type="button">Limpiar AO</button>
+    <!-- ===================== INTERFAZ 1: TERRENO ===================== -->
+    <div id="view-terreno" class="tab-view active">
+      <aside class="sidebar">
+
+        <!-- Acordeón 1: AO -->
+        <div class="acc-item open">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>1. ÁREA DE OPERACIONES (AO)</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="btn-row">
+              <button id="btn-draw-ao" class="btn" onclick="toggleDrawAoMode()">Trazar AO (Clic)</button>
+              <button class="btn cyan" onclick="loadSampleAoChosica()">AO Prueba (Chosica)</button>
+            </div>
+            <div class="input-group">
+              <label>Ingreso manual de coordenadas</label>
+              <select id="coord-mode-select" onchange="switchCoordInputMode()">
+                <option value="utm">UTM (WGS84)</option>
+                <option value="latlon">Latitud / Longitud</option>
+              </select>
+            </div>
+            <div id="inputs-utm">
+              <div class="grid-2" style="margin-bottom:6px;">
+                <input type="number" id="in-utm-zone" value="18" placeholder="Zona" />
+                <select id="in-utm-hemi"><option value="S">Sur (S)</option><option value="N">Norte (N)</option></select>
               </div>
               <div class="grid-2">
+                <input type="number" id="in-utm-e" placeholder="Este (m)" />
+                <input type="number" id="in-utm-n" placeholder="Norte (m)" />
+              </div>
+            </div>
+            <div id="inputs-latlon" style="display:none;">
+              <div class="grid-2">
+                <input type="number" step="0.0001" id="in-lat" placeholder="Latitud" />
+                <input type="number" step="0.0001" id="in-lng" placeholder="Longitud" />
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="btn green" onclick="addAoPointManual()">+ Agregar Punto</button>
+              <button class="btn red" onclick="clearAo()">Limpiar AO</button>
+            </div>
+            <div id="ao-points-list" class="list-scroll"></div>
+            <div class="stat-box">
+              <div class="stat-row"><span>Área Total:</span><b id="ao-area-val">0.00 km²</b></div>
+              <div class="stat-row"><span>Perímetro:</span><b id="ao-perim-val">0.00 km</b></div>
+            </div>
+            <button id="btn-analyze-dem" class="btn green btn-full" onclick="analyzeTerrainRelief()">ANALIZAR RELIEVE (DEM)</button>
+          </div>
+        </div>
+
+        <!-- Acordeón 2: Relieve -->
+        <div class="acc-item open">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>2. RELIEVE Y PENDIENTES (ME 1-132)</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="btn-row">
+              <button id="btn-force-pie" class="btn active-mode" onclick="setForceType('pie')">A Pie</button>
+              <button id="btn-force-ruedas" class="btn" onclick="setForceType('ruedas')">Ruedas</button>
+              <button id="btn-force-orugas" class="btn" onclick="setForceType('orugas')">Orugas</button>
+            </div>
+            <div class="grid-3">
+              <label class="check-row"><input type="checkbox" id="chk-adec" checked onchange="updateReliefFilters()" /> Adec.</label>
+              <label class="check-row"><input type="checkbox" id="chk-rest" checked onchange="updateReliefFilters()" /> Restr.</label>
+              <label class="check-row"><input type="checkbox" id="chk-imped" checked onchange="updateReliefFilters()" /> Imped.</label>
+            </div>
+            <div class="grid-2" style="margin-top:6px;">
+              <div>
+                <label style="font-size:10px;color:var(--text-muted);">Estilo Calco</label>
+                <select id="sel-relief-style" onchange="updateReliefFilters()">
+                  <option value="achurado">Doctrinal (Achurado)</option>
+                  <option value="solido">Color Sólido</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:10px;color:var(--text-muted);">Opacidad: <span id="lbl-relief-opacity">78%</span></label>
+                <input type="range" id="rng-relief-opacity" min="20" max="100" value="78" oninput="updateReliefFilters()" />
+              </div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-row"><span>Cota Mín / Máx:</span><b id="stat-cota">-- / -- m</b></div>
+              <div class="stat-row"><span>Pend. Media / Máx:</span><b id="stat-pend">-- / -- %</b></div>
+              <div class="stat-row"><span style="color:#4ade80;">Adecuado</span><span id="stat-adec-txt">0%</span></div>
+              <div class="bar-track"><div id="bar-adec" class="bar-fill" style="width:0%;background:#22c55e;"></div></div>
+              <div class="stat-row"><span style="color:#fbbf24;">Restrictivo</span><span id="stat-rest-txt">0%</span></div>
+              <div class="bar-track"><div id="bar-rest" class="bar-fill" style="width:0%;background:#f59e0b;"></div></div>
+              <div class="stat-row"><span style="color:#f87171;">Impeditivo</span><span id="stat-imped-txt">0%</span></div>
+              <div class="bar-track"><div id="bar-imped" class="bar-fill" style="width:0%;background:#ef4444;"></div></div>
+            </div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="btn" onclick="openDoctrineModal()">Ver Tabla ME 1-132</button>
+              <button class="btn cyan" onclick="exportKmzTerrenoSingle('relieve')">KMZ Relieve</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acordeón 3: Vegetación Manual -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>3. VEGETACIÓN (MANUAL)</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="input-group">
+              <label>Clasificación del polígono (ME 1-132)</label>
+              <select id="sel-veg-type">
+                <option value="impeditivo">Impeditivo (Bosque denso / cubierta aérea)</option>
+                <option value="restrictivo">Restrictivo (Árboles espaciados)</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button id="btn-draw-veg" class="btn green" onclick="startDrawVegetation()">Trazar Polígono</button>
+              <button class="btn amber" onclick="finishTempDraw()">Cerrar Polígono</button>
+            </div>
+            <div id="veg-list" class="list-scroll"></div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="btn red" onclick="clearVeg()">Limpiar</button>
+              <button class="btn cyan" onclick="exportKmzTerrenoSingle('veg')">KMZ Vegetación</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acordeón 4: Sistema de Transportes -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>4. SISTEMA DE TRANSPORTES</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <button id="btn-load-roads" class="btn green btn-full" onclick="loadRoadsOSM()">Cargar Carreteras y Caminos (OSM)</button>
+            <div id="roads-count" style="margin:6px 0;font-size:11px;color:var(--text-muted);">0 vías detectadas</div>
+            <div class="btn-row">
+              <button class="btn red" onclick="clearRoads()">Limpiar</button>
+              <button class="btn cyan" onclick="exportKmzTerrenoSingle('roads')">KMZ Vías</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acordeón 5: Hidrografía -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>5. HIDROGRAFÍA (RÍOS Y LAGOS)</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <button id="btn-load-hydro" class="btn green btn-full" onclick="loadHydroOSM()">Cargar Ríos y Lagos (OSM)</button>
+            <div class="btn-row" style="margin-top:6px;">
+              <button id="btn-draw-hydro" class="btn" onclick="startDrawHydroManual()">Trazar Cauce Manual</button>
+              <button class="btn amber" onclick="finishTempDraw()">Guardar Cauce</button>
+            </div>
+            <div id="hydro-count" style="margin:6px 0;font-size:11px;color:var(--text-muted);">0 cursos/cuerpos de agua</div>
+            <div class="btn-row">
+              <button class="btn red" onclick="clearHydro()">Limpiar</button>
+              <button class="btn cyan" onclick="exportKmzTerrenoSingle('hydro')">KMZ Hidrografía</button>
+            </div>
+          </div>
+        </div>
+
+      </aside>
+
+      <div class="map-wrap">
+        <div id="map-terreno" class="map-canvas"></div>
+        <div id="hud-coords-terreno" class="hud-coords">UTM: -- | WGS84: --</div>
+        <div class="hud-inspector">
+          <div style="font-weight:800;color:#60a5fa;margin-bottom:4px;">INSPECTOR TÁCTICO</div>
+          <div class="stat-row"><span>Cota:</span><b id="insp-elev">-- msnm</b></div>
+          <div class="stat-row"><span>Pendiente:</span><b id="insp-slope">-- % (--°)</b></div>
+          <div class="grid-3" style="margin-top:6px;text-align:center;">
+            <div style="background:#1e293b;padding:4px;border-radius:4px;"><div style="font-size:9px;color:#94a3b8;">A Pie</div><b id="insp-pie">--</b></div>
+            <div style="background:#1e293b;padding:4px;border-radius:4px;"><div style="font-size:9px;color:#94a3b8;">Ruedas</div><b id="insp-ruedas">--</b></div>
+            <div style="background:#1e293b;padding:4px;border-radius:4px;"><div style="font-size:9px;color:#94a3b8;">Orugas</div><b id="insp-orugas">--</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== INTERFAZ 2: CCMM ===================== -->
+    <div id="view-ccmm" class="tab-view">
+      <div class="ccmm-container">
+        <div class="ccmm-top-grid">
+          <!-- Tabla de Visibilidad + Tema Base -->
+          <div class="ccmm-card">
+            <div class="ccmm-card-head">
+              <h3>TABLA DE VISIBILIDAD (1800 A 1700) Y DATOS DEL TEMA BASE</h3>
+              <div style="display:flex;gap:6px;">
+                <input type="date" id="ccmm-date-input" style="width:130px;" onchange="loadCcmmData()" />
+                <button class="btn sm green" onclick="loadCcmmData()">Actualizar</button>
+                <button class="btn sm cyan" onclick="exportVisibilityPNG()">PNG</button>
+                <button class="btn sm amber" onclick="exportVisibilitySVG()">SVG Editable</button>
+              </div>
+            </div>
+
+            <!-- Datos del Tema Base (Modo Académico) -->
+            <div class="stat-box" style="margin-bottom:10px;">
+              <div style="font-weight:700;color:#fde047;margin-bottom:6px;">DATOS DEL TEMA BASE (EDITABLE PARA EJEMPLOS ACADÉMICOS)</div>
+              <div class="grid-3">
+                <div><label style="font-size:10px;">Etiqueta Día</label><input type="text" id="tb-dia" value='DIA "D"' oninput="updateTemaBaseFromUI()" /></div>
+                <div><label style="font-size:10px;">ICNM</label><input type="time" id="tb-icnm" value="05:45" oninput="updateTemaBaseFromUI()" /></div>
+                <div><label style="font-size:10px;">FCNV</label><input type="time" id="tb-fcnv" value="18:30" oninput="updateTemaBaseFromUI()" /></div>
+              </div>
+              <div class="grid-3" style="margin-top:6px;">
                 <div>
-                  <label class="lbl">Formato</label>
-                  <select id="coordMode">
-                    <option value="utm">UTM (WGS84)</option>
-                    <option value="latlon">Lat / Lon</option>
+                  <label style="font-size:10px;">Fase Lunar (4 generales)</label>
+                  <select id="tb-moon-phase" onchange="updateTemaBaseFromUI()">
+                    <option value="Luna Nueva">Luna Nueva</option>
+                    <option value="Cuarto Creciente">Cuarto Creciente</option>
+                    <option value="Luna Llena">Luna Llena</option>
+                    <option value="Cuarto Menguante" selected>Cuarto Menguante</option>
                   </select>
                 </div>
+                <div><label style="font-size:10px;">Rango de Días</label><input type="text" id="tb-moon-range" value="DESDE D AL D+4" oninput="updateTemaBaseFromUI()" /></div>
+                <div class="grid-2">
+                  <div><label style="font-size:10px;">Salida</label><input type="time" id="tb-moon-rise" value="02:15" oninput="updateTemaBaseFromUI()" /></div>
+                  <div><label style="font-size:10px;">Puesta</label><input type="time" id="tb-moon-set" value="14:30" oninput="updateTemaBaseFromUI()" /></div>
+                </div>
+              </div>
+              <div class="grid-3" style="margin-top:6px;align-items:end;">
+                <label class="check-row"><input type="checkbox" id="tb-fog-active" checked onchange="updateTemaBaseFromUI()" /> Activar Neblina/Lluvia</label>
                 <div>
-                  <label class="lbl">Zona / Hemisferio</label>
-                  <div class="row">
-                    <input id="utmZone" type="number" value="18" min="1" max="60" />
-                    <select id="utmHemi"><option value="S">S</option><option value="N">N</option></select>
-                  </div>
+                  <label style="font-size:10px;">Tipo</label>
+                  <select id="tb-fog-type" onchange="updateTemaBaseFromUI()">
+                    <option value="Neblina Espesa">Neblina Espesa (Nula)</option>
+                    <option value="Neblina Moderada">Neblina Moderada (Limit.)</option>
+                    <option value="Lluvia Fuerte">Lluvia Fuerte (Limit.)</option>
+                  </select>
+                </div>
+                <div class="grid-2">
+                  <div><label style="font-size:10px;">Inicio</label><input type="time" id="tb-fog-start" value="04:30" oninput="updateTemaBaseFromUI()" /></div>
+                  <div><label style="font-size:10px;">Fin</label><input type="time" id="tb-fog-end" value="07:30" oninput="updateTemaBaseFromUI()" /></div>
                 </div>
               </div>
-              <div class="grid-2">
-                <div><label class="lbl" id="lblCoord1">Este (E)</label><input id="inCoord1" type="number" step="any" placeholder="315200" /></div>
-                <div><label class="lbl" id="lblCoord2">Norte (N)</label><input id="inCoord2" type="number" step="any" placeholder="8681200" /></div>
-              </div>
-              <button id="btnAddPoint" class="btn btn-amber btn-full" type="button">+ Agregar Vértice</button>
-              <div id="aoList" class="list-box"></div>
-              <div class="grid-2">
-                <div class="stat-box"><div class="lbl">Área Total</div><strong id="aoArea" class="mono">0.00 km²</strong></div>
-                <div class="stat-box"><div class="lbl">Perímetro</div><strong id="aoPerim" class="mono">0.00 km</strong></div>
-              </div>
             </div>
-          </div>
 
-          <!-- ACORDEÓN 2: RELIEVE -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accRelief" type="button">
-              <span>⛰️ 2. RELIEVE (DEM ME 1-132)</span>
-              <span id="badgeRelief" class="acc-badge">Sin DEM</span>
-            </button>
-            <div id="accRelief" class="acc-body">
-              <button id="btnCalcRelief" class="btn btn-green btn-full" type="button">Analizar Relieve (DEM Real)</button>
-              <div>
-                <label class="lbl">Tipo de Fuerza Evaluada</label>
-                <div class="grid-3">
-                  <button class="btn force-btn tool-active" data-force="foot" type="button">A Pie</button>
-                  <button class="btn force-btn" data-force="wheeled" type="button">Ruedas</button>
-                  <button class="btn force-btn" data-force="tracked" type="button">Orugas</button>
+            <!-- Cuadro Visual de 24h -->
+            <div class="vis-board">
+              <div style="text-align:center;font-weight:800;font-size:13px;margin-bottom:6px;">
+                Condiciones Meteorológicas: Tabla de Visibilidad — <span id="vis-dia-title" style="color:#f87171;">DIA "D"</span>
+              </div>
+              <div style="display:flex;justify-content:center;gap:10px;font-size:10px;font-weight:700;margin-bottom:6px;">
+                <span style="background:#facc15;color:#000;padding:2px 8px;border-radius:3px;">BUENA VISIBILIDAD</span>
+                <span style="background:#94a3b8;color:#000;padding:2px 8px;border-radius:3px;">VISIBILIDAD LIMITADA</span>
+                <span style="background:#0f172a;color:#fff;padding:2px 8px;border-radius:3px;border:1px solid #475569;">VISIBILIDAD NULA</span>
+              </div>
+              <div id="vis-bar-grid" class="vis-bar-grid"></div>
+              <div class="grid-3" style="margin-top:8px;text-align:center;font-size:11px;">
+                <div style="background:#facc15;color:#000;padding:6px;border-radius:6px;font-weight:700;">
+                  <div style="background:#0f172a;color:#fff;font-size:10px;padding:2px;border-radius:3px;margin-bottom:4px;">ILUMINACIÓN SOLAR</div>
+                  <div id="vis-icnm-txt">ICNM: 05:45</div>
+                  <div id="vis-fcnv-txt">FCNV: 18:30</div>
+                </div>
+                <div style="background:#bfdbfe;color:#0f172a;padding:6px;border-radius:6px;font-weight:700;">
+                  <div style="background:#0f172a;color:#fde047;font-size:9px;padding:2px;border-radius:3px;margin-bottom:4px;" id="vis-moon-title">CUARTO MENGUANTE</div>
+                  <div id="vis-moon-rise">SALIDA: 02:15</div>
+                  <div id="vis-moon-set">PUESTA: 14:30</div>
+                </div>
+                <div style="background:#1d4ed8;color:#fff;padding:6px;border-radius:6px;font-weight:700;">
+                  <div style="background:#0f172a;color:#fff;font-size:10px;padding:2px;border-radius:3px;margin-bottom:4px;">OTROS FACTORES</div>
+                  <div id="vis-fog-txt">Neblina Espesa: 0430 A 0730</div>
                 </div>
               </div>
-              <div class="row" style="font-size:11px;">
-                <label><input id="chkAdec" type="checkbox" checked /> Adec.</label>
-                <label><input id="chkRestr" type="checkbox" checked /> Restr.</label>
-                <label><input id="chkImped" type="checkbox" checked /> Imped.</label>
-              </div>
-              <div class="row">
-                <label class="lbl" style="margin:0;">Opacidad</label>
-                <input id="reliefOpacity" type="range" min="15" max="100" value="70" />
-              </div>
-              <div id="reliefStats" class="stat-box hidden">
-                <div class="mono" id="reliefElevRange">Cota: -- / -- m</div>
-                <div style="margin-top:4px;font-size:11px;">
-                  <span style="color:#34d399;">Adec: <b id="pctAdec">0%</b></span> ·
-                  <span style="color:#fbbf24;">Restr: <b id="pctRestr">0%</b></span> ·
-                  <span style="color:#f87171;">Imped: <b id="pctImped">0%</b></span>
-                </div>
-              </div>
-              <div class="grid-3">
-                <button id="btnShowME" class="btn" type="button">Tabla ME</button>
-                <button id="btnClearRelief" class="btn btn-red" type="button">Limpiar</button>
-                <button id="btnKMZRelief" class="btn btn-blue" type="button">KMZ</button>
-              </div>
             </div>
           </div>
 
-          <!-- ACORDEÓN 3: VEGETACIÓN -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accVeg" type="button">
-              <span>🌲 3. VEGETACIÓN (MANUAL)</span>
-              <span id="badgeVeg" class="acc-badge">0 zonas</span>
-            </button>
-            <div id="accVeg" class="acc-body hidden">
-              <div>
-                <label class="lbl">Clasificación Doctrinal</label>
-                <select id="vegType">
-                  <option value="restrictive">Restrictivo (Bosque medio / matorral)</option>
-                  <option value="impeditive">Impeditivo (Bosque denso / selva)</option>
-                </select>
-              </div>
-              <div class="grid-2">
-                <button id="btnDrawVeg" class="btn btn-green" type="button">Dibujar Zona</button>
-                <button id="btnFinishVeg" class="btn btn-amber" type="button">Finalizar Polígono</button>
-              </div>
-              <div id="vegList" class="list-box"></div>
-              <div class="grid-2">
-                <button id="btnClearVeg" class="btn btn-red" type="button">Limpiar</button>
-                <button id="btnKMZVeg" class="btn btn-blue" type="button">KMZ Vegetación</button>
+          <!-- Mapa de Efectos CCMM + Caudal Fluvial -->
+          <div class="ccmm-card" style="display:flex;flex-direction:column;">
+            <div class="ccmm-card-head">
+              <h3>MAPA DE EFECTOS CCMM Y CAUDAL FLUVIAL</h3>
+              <a class="src-link" href="https://open-meteo.com/en/docs/flood-api" target="_blank">Fuente: GloFAS / Copernicus ↗</a>
+            </div>
+            <div style="position:relative;flex:1;min-height:280px;border-radius:8px;overflow:hidden;">
+              <div id="map-ccmm" class="map-canvas"></div>
+              <div class="hud-legend">
+                <div style="font-weight:800;color:#38bdf8;margin-bottom:4px;">LEYENDA CCMM</div>
+                <div class="legend-item"><div class="legend-swatch" style="background:#0284c7;"></div> Pin Caudal Fluvial (arrastrable)</div>
+                <div class="legend-item"><div class="legend-swatch" style="background:#f59e0b;"></div> Límite AO evaluado</div>
               </div>
             </div>
           </div>
-
-          <!-- ACORDEÓN 4: SISTEMA DE TRANSPORTES -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accRoads" type="button">
-              <span>🛣️ 4. SISTEMA DE TRANSPORTES</span>
-              <span id="badgeRoads" class="acc-badge">0 tramos</span>
-            </button>
-            <div id="accRoads" class="acc-body hidden">
-              <div>
-                <label class="lbl">Nivel de Detalle (OSM)</label>
-                <select id="roadFilterMode">
-                  <option value="tactical">Solo Vías Tácticas (Ligero -80%)</option>
-                  <option value="all">Incluir Calles y Caminos Locales</option>
-                </select>
-              </div>
-              <button id="btnLoadRoads" class="btn btn-amber btn-full" type="button">Cargar Carreteras (OSM)</button>
-              <div class="grid-2">
-                <button id="btnDrawRoad" class="btn" type="button">Trazar Vía Manual</button>
-                <button id="btnFinishRoad" class="btn btn-green" type="button">Finalizar Vía</button>
-              </div>
-              <div class="grid-2">
-                <button id="btnClearRoads" class="btn btn-red" type="button">Limpiar</button>
-                <button id="btnKMZRoads" class="btn btn-blue" type="button">KMZ Vías</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- ACORDEÓN 5: HIDROGRAFÍA -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accHydro" type="button">
-              <span>🌊 5. HIDROGRAFÍA (RÍOS Y LAGOS)</span>
-              <span id="badgeHydro" class="acc-badge">0 elem</span>
-            </button>
-            <div id="accHydro" class="acc-body hidden">
-              <button id="btnLoadHydro" class="btn btn-cyan btn-full" type="button">Cargar Ríos y Lagos (OSM)</button>
-              <div class="grid-2">
-                <button id="btnDrawHydro" class="btn" type="button">Trazar Cauce Manual</button>
-                <button id="btnFinishHydro" class="btn btn-green" type="button">Finalizar Cauce</button>
-              </div>
-              <div class="grid-2">
-                <button id="btnClearHydro" class="btn btn-red" type="button">Limpiar</button>
-                <button id="btnKMZHydro" class="btn btn-blue" type="button">KMZ Hidrografía</button>
-              </div>
-            </div>
-          </div>
-
-        </aside>
-
-        <div class="map-stage">
-          <div id="terrainBanner" class="map-banner hidden"></div>
-          <div id="terrainMap" class="map-container"></div>
-          <div id="terrainCoords" class="map-coords mono">Mueve el cursor sobre el mapa...</div>
         </div>
-      </section>
 
-      <!-- ==================== INTERFAZ 2: CCMM ==================== -->
-      <section id="view-ccmm" class="tab-view hidden">
-        <div class="ccmm-scroll">
-          <div class="ccmm-top-grid">
-            <!-- COLUMNA IZQUIERDA: DATOS EN VIVO -->
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              <div class="ccmm-card">
-                <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-                  <h3 style="margin:0;">CONDICIONES EN VIVO (OPEN-METEO)</h3>
-                  <button id="btnLoadCCMM" class="btn btn-green" type="button">Actualizar Clima</button>
-                </div>
-                <div class="grid-2">
-                  <div class="stat-box"><div class="lbl">Temperatura</div><strong id="ccmmTemp" class="mono">-- °C</strong></div>
-                  <div class="stat-box"><div class="lbl">Humedad / Presión</div><strong id="ccmmHum" class="mono">-- % / -- hPa</strong></div>
-                  <div class="stat-box"><div class="lbl">Nubosidad (Octavos)</div><strong id="ccmmCloud" class="mono">--</strong></div>
-                  <div class="stat-box"><div class="lbl">Visibilidad</div><strong id="ccmmVis" class="mono">-- m</strong></div>
-                  <div class="stat-box"><div class="lbl">Lluvia Día "D"</div><strong id="ccmmRain" class="mono">-- mm</strong></div>
-                  <div class="stat-box"><div class="lbl">Viento (Beaufort)</div><strong id="ccmmWind" class="mono">-- km/h</strong></div>
-                </div>
-              </div>
-
-              <div class="ccmm-card">
-                <h3>CAUDAL FLUVIAL (GLOFAS — PIN ARRASTRABLE)</h3>
-                <div class="grid-2">
-                  <div class="stat-box"><div class="lbl">Caudal Estimado</div><strong id="ccmmRiver" class="mono" style="color:#38bdf8;">-- m³/s</strong></div>
-                  <div class="stat-box"><div class="lbl">Tendencia</div><strong id="ccmmRiverTrend" class="mono">Estable</strong></div>
-                </div>
-                <div id="ccmmRiverCoords" class="mono" style="font-size:10px;color:#94a3b8;margin-top:6px;">Arrastra el marcador celeste sobre el río real en el mapa.</div>
-              </div>
+        <!-- Tarjetas de Datos + Matriz Semáforo -->
+        <div class="ccmm-top-grid">
+          <div class="ccmm-card">
+            <div class="ccmm-card-head">
+              <h3>FACTORES METEOROLÓGICOS EN VIVO (ME 1-132)</h3>
+              <a class="src-link" href="https://open-meteo.com/" target="_blank">Fuente: Open-Meteo (ECMWF / NOAA GFS) ↗</a>
             </div>
-
-            <!-- COLUMNA DERECHA: MAPA CCMM -->
-            <div class="map-stage" style="border-radius:10px;overflow:hidden;border:1px solid var(--border);min-height:360px;">
-              <div id="ccmmMap" class="map-container"></div>
-              <div class="map-legend">
-                <strong>MAPA DE EFECTOS CCMM</strong>
-                <div class="legend-item"><span class="legend-swatch" style="background:#38bdf8;"></span> Punto Caudal Fluvial (Arrastrable)</div>
-                <div class="legend-item"><span class="legend-swatch" style="background:#f59e0b;"></span> Área de Operaciones (AO)</div>
-              </div>
-            </div>
+            <div class="stat-row"><span>Nubosidad (Octavos):</span><b id="ccmm-cloud">--</b></div>
+            <div class="stat-row"><span>Visibilidad Horizontal:</span><b id="ccmm-vis">--</b></div>
+            <div class="stat-row"><span>Temperatura (Mín/Máx):</span><b id="ccmm-temp">--</b></div>
+            <div class="stat-row"><span>Humedad Relativa:</span><b id="ccmm-hum">--</b></div>
+            <div class="stat-row"><span>Presión Atmosférica:</span><b id="ccmm-pres">--</b></div>
+            <div class="stat-row"><span>Precipitaciones:</span><b id="ccmm-rain">--</b></div>
+            <div class="stat-row"><span>Vientos (Escala Beaufort):</span><b id="ccmm-wind">--</b></div>
+            <div class="stat-row"><span>Caudal Fluvial (GloFAS):</span><b id="ccmm-river-val" style="color:#38bdf8;">--</b></div>
+            <div style="font-size:10px;color:var(--text-muted);margin-top:4px;" id="ccmm-river-loc">Punto fluvial: --</div>
           </div>
 
-          <!-- DATOS DEL TEMA BASE + TABLA DE VISIBILIDAD -->
           <div class="ccmm-card">
-            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-              <h3 style="margin:0;">DATOS DEL TEMA BASE (MODO ACADÉMICO EDITABLE)</h3>
-              <div class="row" style="flex:0 0 auto;">
-                <button id="btnExportVisPNG" class="btn btn-blue" type="button">Exportar PNG</button>
-                <button id="btnExportVisSVG" class="btn btn-cyan" type="button">Exportar SVG</button>
-              </div>
+            <div class="ccmm-card-head">
+              <h3>MATRIZ SEMÁFORO DE EFECTOS DE LAS CCMM</h3>
+              <span class="pill pill-blue">ME 1-132 Fig. 4-20</span>
             </div>
-            <div class="grid-3" style="margin-bottom:10px;">
-              <div><label class="lbl">Día "D" (Rango)</label><input id="tbRange" type="text" value="D al D+4" /></div>
-              <div><label class="lbl">ICNM (Amanecer)</label><input id="tbICNM" type="time" value="05:35" /></div>
-              <div><label class="lbl">FCNV (Anochecer)</label><input id="tbFCNV" type="time" value="18:45" /></div>
-              <div>
-                <label class="lbl">Fase Lunar</label>
-                <select id="tbMoonPhase">
-                  <option value="Llena">Luna Llena (100%)</option>
-                  <option value="Creciente" selected>Cuarto Creciente (50%)</option>
-                  <option value="Menguante">Cuarto Menguante (50%)</option>
-                  <option value="Nueva">Luna Nueva (0%)</option>
-                </select>
-              </div>
-              <div><label class="lbl">Salida / Puesta Luna</label>
-                <div class="row">
-                  <input id="tbMoonRise" type="time" value="19:30" />
-                  <input id="tbMoonSet" type="time" value="04:15" />
-                </div>
-              </div>
-              <div><label class="lbl">Neblina / Lluvia (Inicio - Fin)</label>
-                <div class="row">
-                  <input id="tbFogStart" type="time" value="03:00" />
-                  <input id="tbFogEnd" type="time" value="07:00" />
-                </div>
-              </div>
-            </div>
-
-            <div style="overflow-x:auto;background:#0b1120;border:1px solid var(--border);border-radius:8px;padding:10px;">
-              <svg id="visChartSVG" viewBox="0 0 960 220" width="100%" height="220" xmlns="http://www.w3.org/2000/svg"></svg>
-            </div>
-          </div>
-
-          <!-- MATRIZ SEMÁFORO -->
-          <div class="ccmm-card">
-            <h3>MATRIZ DE EFECTOS DE LAS CCMM (SEMÁFORO DOCTRINAL ME 1-132)</h3>
             <table class="semaforo-table">
-              <thead>
-                <tr><th>Factor Operacional</th><th>Estado</th><th>Observación / Impacto Táctico</th></tr>
-              </thead>
-              <tbody id="semaforoBody">
-                <tr><td>Visibilidad y Observación</td><td><span class="pill-verde">FAVORABLE</span></td><td>Actualiza el clima para calcular impacto real.</td></tr>
-              </tbody>
+              <thead><tr><th>Factor Operacional</th><th>Estado</th><th>Evaluación</th></tr></thead>
+              <tbody id="semaforo-tbody"></tbody>
             </table>
           </div>
         </div>
-      </section>
+      </div>
+    </div>
 
-      <!-- ==================== INTERFAZ 3: COC / CMOC ==================== -->
-      <section id="view-cmoc" class="tab-view hidden">
-        <aside id="sidebarCMOC" class="sidebar">
-          <div class="row">
-            <button id="btnSyncCMOC" class="btn btn-green" type="button">Sincronizar Terreno</button>
-            <button id="btnClearAllCMOC" class="btn btn-red" type="button">Limpiar Todo</button>
-          </div>
-          <button id="btnKMZAllCMOC" class="btn btn-blue btn-full" type="button">Exportar KMZ General CMOC (6 Carpetas)</button>
-
-          <!-- BARRA DE VISIBILIDAD RÁPIDA -->
-          <div class="stat-box" style="display:flex;flex-wrap:wrap;gap:8px;font-size:10px;">
-            <label><input id="visReliefCMOC" type="checkbox" checked /> Relieve</label>
-            <label><input id="visCorridors" type="checkbox" checked /> CM/DDAA</label>
-            <label><input id="visFires" type="checkbox" checked /> Tiro/ZM</label>
-            <label><input id="visCover" type="checkbox" checked /> Cub./Abr.</label>
-            <label><input id="visPC" type="checkbox" checked /> PC</label>
-          </div>
-
-          <!-- 1. CORREDORES Y DDAA -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accCM" type="button">
-              <span>➡️ 1. CORREDORES (CM) Y DDAA</span>
-              <span id="badgeCM" class="acc-badge">0 CM / 0 DDAA</span>
-            </button>
-            <div id="accCM" class="acc-body">
-              <div>
-                <label class="lbl">Escalón de Planeamiento (ME 1-132)</label>
-                <select id="cmEchelon">
-                  <option value="brigada" selected>Brigada (DDAA: Bat | CM: Cía 500–1000m)</option>
-                  <option value="batallon">Batallón (DDAA: Cía | CM: Pel 250–500m)</option>
-                  <option value="division">División (DDAA: Brig | CM: Bat 1000–3000m)</option>
-                </select>
-              </div>
-              <div class="grid-2">
-                <button id="btnSideBlue" class="btn btn-blue tool-active" type="button">Propias (Azul)</button>
-                <button id="btnSideRed" class="btn btn-red" type="button">Enemigo (Rojo)</button>
-              </div>
-              <button id="btnPlaceCM" class="btn btn-cyan btn-full" type="button">Colocar Corredor (2 clics: Inicio → Fin)</button>
-              <div id="cmWidthStatus" class="stat-box mono" style="font-size:10px;color:#cbd5e1;">Ancho dinámico listo según DEM.</div>
-              <div id="cmList" class="list-box"></div>
-              <button id="btnGroupDDAA" class="btn btn-amber btn-full" type="button">Agrupar Seleccionados en DDAA (2+ CM)</button>
-              <div class="grid-2">
-                <button id="btnClearCM" class="btn btn-red" type="button">Limpiar CM/DDAA</button>
-                <button id="btnKMZCM" class="btn btn-blue" type="button">KMZ CM/DDAA</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. OBSERVACIÓN, TIRO Y ZONA DE MUERTE -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accFire" type="button">
-              <span>🎯 2. OBSERVACIÓN, TIRO Y Z. MUERTE</span>
-              <span id="badgeFire" class="acc-badge">0 CT / 0 ZM</span>
-            </button>
-            <div id="accFire" class="acc-body hidden">
-              <button id="btnDetectPeaks" class="btn btn-purple btn-full" type="button">Detectar Cotas Dominantes (DEM)</button>
-              <div class="grid-2">
-                <div>
-                  <label class="lbl">Arma / Sensor</label>
-                  <select id="fireWeapon">
-                    <option value="500">Fusil (500 m)</option>
-                    <option value="1000" selected>Ametralladora (1000 m)</option>
-                    <option value="2000">Obs. Visual (2000 m)</option>
-                    <option value="3000">Mortero 81mm (3000 m)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="lbl">Radio (m)</label>
-                  <input id="fireRadius" type="number" value="1000" min="100" max="15000" />
-                </div>
-              </div>
-              <button id="btnPlaceFire" class="btn btn-red btn-full" type="button">Colocar Campo de Tiro (Clic en Mapa)</button>
-              <div class="grid-2">
-                <button id="btnClearFire" class="btn btn-red" type="button">Limpiar Tiro/ZM</button>
-                <button id="btnKMZFire" class="btn btn-blue" type="button">KMZ Tiro/ZM</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 3. CUBIERTAS Y ABRIGOS -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accCover" type="button">
-              <span>🛡️ 3. CUBIERTAS Y ABRIGOS</span>
-              <span id="badgeCover" class="acc-badge">0 zonas</span>
-            </button>
-            <div id="accCover" class="acc-body hidden">
-              <div class="stat-box" style="font-size:10px;color:#a7f3d0;border-color:#059669;">
-                <strong>Aviso Doctrinal (ME 1-132):</strong> La vegetación alta y densa proporciona cubierta contra la observación aérea enemiga (aviación y drones).
-              </div>
-              <button id="btnDetectCover" class="btn btn-green btn-full" type="button">Detectar Abrigos (DEM) y Cubiertas</button>
-              <div class="grid-2">
-                <select id="coverType">
-                  <option value="cubierta_buena">Cubierta Buena</option>
-                  <option value="cubierta_parcial">Cubierta Parcial</option>
-                  <option value="abrigo">Abrigo (Fuego)</option>
-                </select>
-                <button id="btnPlaceCover" class="btn btn-amber" type="button">Marcar Manual</button>
-              </div>
-              <div class="grid-2">
-                <button id="btnClearCover" class="btn btn-red" type="button">Limpiar</button>
-                <button id="btnKMZCover" class="btn btn-blue" type="button">KMZ Cub./Abr.</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4. PUNTOS CRÍTICOS -->
-          <div class="acc-card">
-            <button class="acc-header" data-acc="accPC" type="button">
-              <span>📍 4. PUNTOS CRÍTICOS (TERRENO CLAVE)</span>
-              <span id="badgePC" class="acc-badge">0 PC</span>
-            </button>
-            <div id="accPC" class="acc-body hidden">
-              <div class="grid-2">
-                <button id="btnSuggestPC" class="btn btn-amber" type="button">Sugerir PC (DEM)</button>
-                <button id="btnAddPCManual" class="btn btn-green" type="button">+ PC Manual</button>
-              </div>
-              <div id="pcList" class="list-box"></div>
-              <div class="grid-2">
-                <button id="btnClearPC" class="btn btn-red" type="button">Limpiar PC</button>
-                <button id="btnKMZPC" class="btn btn-blue" type="button">KMZ PC</button>
-              </div>
-            </div>
-          </div>
-        </aside>
-
-        <div class="map-stage">
-          <div id="cmocBanner" class="map-banner hidden"></div>
-          <div id="cmocMap" class="map-container"></div>
+    <!-- ===================== INTERFAZ 3: COC / CMOC ===================== -->
+    <div id="view-cmoc" class="tab-view">
+      <aside class="sidebar">
+        <div class="btn-row">
+          <button class="btn green" onclick="syncCmocBaseLayers()">↻ Sincronizar Calcos</button>
+          <button class="btn cyan" onclick="exportKmzCmocGeneral()">KMZ General CMOC</button>
         </div>
-      </section>
-    </main>
+
+        <div class="btn-row">
+          <button id="btn-side-amigo" class="btn active-mode" onclick="setCmocSide('amigo')">Bando: AMIGO (Azul)</button>
+          <button id="btn-side-enemigo" class="btn" onclick="setCmocSide('enemigo')">Bando: ENEMIGO (Rojo)</button>
+        </div>
+
+        <!-- Acordeón 1: Corredores y DDAA -->
+        <div class="acc-item open">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>1. CORREDORES DE MOVILIDAD Y DDAA</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="input-group">
+              <label>Escalón de Planeamiento (ME 1-132)</label>
+              <select id="sel-cmoc-escalon" onchange="updateEscalonInfo()">
+                <option value="co">Comando Operacional (DDAA: DE / CM: Brigada)</option>
+                <option value="de">EO / División (DDAA: Brigada / CM: Batallón)</option>
+                <option value="brigada" selected>Brigada (DDAA: Batallón / CM: Compañía)</option>
+                <option value="batallon">Batallón (DDAA: Compañía / CM: Pelotón)</option>
+              </select>
+            </div>
+            <div id="lbl-escalon-info" class="info-box"><b>CM:</b> Compañía (500–1000 m) | <b>DDAA:</b> Batallón</div>
+            <div id="lbl-corridor-live" style="font-size:11px;margin:6px 0;color:var(--text-muted);">Activa el modo corredor para ver el ancho dinámico en vivo.</div>
+            <div class="btn-row">
+              <button id="btn-tool-corridor" class="btn green" onclick="setCmocTool('corridor')">+ Colocar Corredor (CM)</button>
+              <button class="btn amber" onclick="groupCorridorsIntoDDAA()">Agrupar en DDAA</button>
+            </div>
+            <div id="cmoc-corridors-list" class="list-scroll"></div>
+            <div id="cmoc-ddaa-list" class="list-scroll"></div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="btn cyan" onclick="exportKmzCmocSingle('corridors')">KMZ Corredores</button>
+              <button class="btn cyan" onclick="exportKmzCmocSingle('ddaa')">KMZ DDAA</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acordeón 2: Observación, Campos de Tiro y Zonas de Muerte -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>2. OBSERVACIÓN, CAMPOS DE TIRO Y ZONAS DE MUERTE</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <button class="btn amber btn-full" onclick="detectHighPointsDEM()">▲ Detectar Cotas Dominantes (DEM)</button>
+            <div class="grid-2" style="margin-top:8px;">
+              <div>
+                <label style="font-size:10px;color:var(--text-muted);">Arma / Observador</label>
+                <select id="sel-cmoc-weapon" onchange="updateWeaponRadiusUI()">
+                  <option value="fusil">Fusil (500 m)</option>
+                  <option value="ametrall" selected>Ametralladora (1000 m)</option>
+                  <option value="mortero81">Mortero 81mm (3000 m)</option>
+                  <option value="obs_visual">Observación (2000 m)</option>
+                  <option value="custom">Personalizado</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:10px;color:var(--text-muted);">Radio (m)</label>
+                <input type="number" id="in-cmoc-radius" value="1000" />
+              </div>
+            </div>
+            <button id="btn-tool-fire" class="btn green btn-full" onclick="setCmocTool('fire')">+ Colocar Campo de Tiro (Clic)</button>
+            <div id="cmoc-death-count" class="alert-box">0 Zonas de Muerte detectadas</div>
+            <div id="cmoc-fire-list" class="list-scroll"></div>
+            <button class="btn cyan btn-full" onclick="exportKmzCmocSingle('fire')">KMZ Campos de Tiro y Zonas de Muerte</button>
+          </div>
+        </div>
+
+        <!-- Acordeón 3: Cubiertas y Abrigos -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>3. CUBIERTAS Y ABRIGOS</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="alert-box">
+              <b>Recordatorio Doctrinal (ME 1-132):</b> La <b>vegetación alta y densa</b> proporciona cubierta eficaz contra la observación de la <b>aviación enemiga</b>, mientras que las depresiones del relieve ofrecen <b>abrigo</b> contra fuego directo.
+            </div>
+            <button class="btn green btn-full" onclick="analyzeCoverAndShelter()">Identificar Cubiertas y Abrigos (DEM + Veg)</button>
+            <button class="btn cyan btn-full" onclick="exportKmzCmocSingle('cover')">KMZ Cubiertas y Abrigos</button>
+          </div>
+        </div>
+
+        <!-- Acordeón 4: Puntos Críticos -->
+        <div class="acc-item">
+          <button class="acc-head" onclick="toggleAccordion(this)">
+            <span>4. PUNTOS CRÍTICOS (TERRENO CLAVE)</span><span class="acc-arrow">▼</span>
+          </button>
+          <div class="acc-body">
+            <div class="info-box">
+              <b>ME 1-132:</b> Lugar o zona cuya captura o control ofrece una marcada ventaja táctica (ej. alturas que dominan DDAA o cruces clave).
+            </div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="btn amber" onclick="suggestCriticalPoints()">Sugerir Automático</button>
+              <button id="btn-tool-critical" class="btn green" onclick="setCmocTool('critical')">+ Manual (Clic)</button>
+            </div>
+            <div id="cmoc-pc-list" class="list-scroll"></div>
+            <button class="btn cyan btn-full" onclick="exportKmzCmocSingle('critical')">KMZ Puntos Críticos</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="map-wrap">
+        <div id="map-cmoc" class="map-canvas"></div>
+        <div id="hud-coords-cmoc" class="hud-coords">UTM: -- | WGS84: --</div>
+        <div class="hud-legend">
+          <div style="font-weight:800;color:#fde047;margin-bottom:4px;">LEYENDA CMOC</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#3b82f6;"></div> CM / DDAA Amigo</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#dc2626;"></div> CM / DDAA Enemigo / Zona de Muerte</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#facc15;"></div> Punto Crítico (Arrastrable)</div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- MODAL TABLA ME 1-132 -->
-  <div id="modalME" class="modal-backdrop hidden">
+  <!-- MODAL TABLA DOCTRINAL ME 1-132 -->
+  <div id="modal-doctrine" class="modal-backdrop" onclick="if(event.target===this) closeDoctrineModal()">
     <div class="modal-box">
-      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-        <strong>Criterios de Pendiente — ME 1-132 (PICB)</strong>
-        <button id="btnCloseME" class="btn btn-red" type="button">Cerrar</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Referencia Doctrinal — ME 1-132 (Relieve) & ME 30-32</h3>
+        <button class="btn sm red" onclick="closeDoctrineModal()">Cerrar</button>
       </div>
-      <table class="semaforo-table">
-        <thead><tr><th>Tipo de Fuerza</th><th>Adecuado</th><th>Restrictivo</th><th>Impeditivo</th></tr></thead>
+      <table>
+        <thead><tr><th>Pendiente (%)</th><th>Grados (°)</th><th>A Pie</th><th>Ruedas</th><th>Orugas</th></tr></thead>
         <tbody>
-          <tr><td>A Pie</td><td>0% – 30%</td><td>30% – 45%</td><td>&gt; 45%</td></tr>
-          <tr><td>Vehículos a Ruedas</td><td>0% – 10%</td><td>10% – 25%</td><td>&gt; 25%</td></tr>
-          <tr><td>Vehículos a Orugas</td><td>0% – 20%</td><td>20% – 45%</td><td>&gt; 45%</td></tr>
+          <tr><td>0% – 10%</td><td>0° – 6°</td><td>Adecuado</td><td>Adecuado</td><td>Adecuado</td></tr>
+          <tr><td>10% – 30%</td><td>6° – 17°</td><td>Adecuado</td><td>Restrictivo</td><td>Adecuado</td></tr>
+          <tr><td>30% – 45%</td><td>17° – 26°</td><td>Adecuado</td><td>Impeditivo</td><td>Restrictivo</td></tr>
+          <tr><td>45% – 67%</td><td>26° – 40°</td><td>Restrictivo</td><td>Impeditivo</td><td>Impeditivo</td></tr>
+          <tr><td>+ de 67%</td><td>+ 40°</td><td>Impeditivo</td><td>Impeditivo</td><td>Impeditivo</td></tr>
         </tbody>
       </table>
     </div>
   </div>
 
-  <div id="toastBox"></div>
+  <div id="toast"></div>
 
-  <!-- LIBRERÍAS EXTERNAS -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-  <!-- MÓDULOS PROPIOS (ORDEN ESTRICTO) -->
-  <script src="js/core.js"></script>
+  <!-- Scripts modulares clásicos -->
+  <script src="js/config.js"></script>
   <script src="js/terreno.js"></script>
   <script src="js/ccmm.js"></script>
   <script src="js/cmoc.js"></script>
+  <script src="js/export.js"></script>
+  <script>
+    function enterApp() {
+      document.getElementById('landing-screen').style.display = 'none';
+      initTerrenoMap();
+      setTimeout(() => window.mapTerreno && window.mapTerreno.invalidateSize(), 150);
+    }
+    function openDoctrineModal() { document.getElementById('modal-doctrine').classList.add('open'); }
+    function closeDoctrineModal() { document.getElementById('modal-doctrine').classList.remove('open'); }
+  </script>
 </body>
 </html>
