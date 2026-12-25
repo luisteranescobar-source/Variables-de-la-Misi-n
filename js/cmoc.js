@@ -30,17 +30,34 @@ function initCMOCMap() {
   syncCMOCBaseObstacles(); refreshMapSize(map);
 }
 
+
+function attachCmocEraser(layer, onDelete, itemName) {
+  layer.on('contextmenu', (e) => {
+    if (e.originalEvent) e.originalEvent.preventDefault();
+    L.DomEvent.stopPropagation(e);
+    onDelete();
+    showToast(`Eliminado: ${itemName}`, 'info');
+  });
+  layer.on('click', (e) => {
+    if (state.cmocMode === 'erase') {
+      L.DomEvent.stopPropagation(e);
+      onDelete();
+      showToast(`Eliminado: ${itemName}`, 'info');
+    }
+  });
+}
+
 function setCMOCMode(mode) {
   state.cmocMode = (state.cmocMode === mode) ? 'none' : mode;
   const mapEl = document.getElementById('cmocMap'), banner = document.getElementById('cmocBanner');
-  ['btnPlaceCM', 'btnPlaceFire', 'btnPlaceCoverManual', 'btnPlacePC'].forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
+  ['btnPlaceCM', 'btnPlaceFire', 'btnPlaceCoverManual', 'btnPlacePC', 'btnEraseCMOC'].forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
   if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
   state.cmStartPt = null;
   if (state.cmocMode === 'none') { mapEl.classList.remove('cursor-crosshair'); banner.classList.add('hidden'); }
   else {
     mapEl.classList.add('cursor-crosshair'); banner.classList.remove('hidden');
-    const mapBtn = { cm_start: 'btnPlaceCM', fire: 'btnPlaceFire', cover_manual: 'btnPlaceCoverManual', pc: 'btnPlacePC' };
-    const texts = { cm_start: 'CORREDOR (CM): Clic en el inicio', fire: 'CAMPO DE TIRO: Clic en el mapa o cota dominante', cover_manual: 'CUBIERTA/ABRIGO: Clic en el mapa', pc: 'PUNTO CRÍTICO: Clic en el mapa' };
+    const mapBtn = { cm_start: 'btnPlaceCM', fire: 'btnPlaceFire', cover_manual: 'btnPlaceCoverManual', pc: 'btnPlacePC', erase: 'btnEraseCMOC' };
+    const texts = { cm_start: 'CORREDOR (CM): Clic en el inicio', fire: 'CAMPO DE TIRO: Clic en el mapa o cota dominante', cover_manual: 'CUBIERTA/ABRIGO: Clic en el mapa', pc: 'PUNTO CRÍTICO: Clic en el mapa', erase: 'MODO BORRADOR CMOC: Clic sobre cualquier corredor, DDAA, campo de tiro, cubierta o PC para eliminarlo' };
     document.getElementById(mapBtn[state.cmocMode])?.classList.add('tool-active');
     banner.textContent = texts[state.cmocMode];
   }
@@ -102,14 +119,16 @@ function groupSelectedDDAA() {
 function renderCMAndDDAA() {
   if (!state.cmocGroups) return;
   state.cmocGroups.cm.clearLayers(); state.cmocGroups.ddaa.clearLayers();
-  state.cmItems.forEach(c => {
+  state.cmItems.forEach((c, idx) => {
     const col = c.side === 'blue' ? '#3b82f6' : '#ef4444';
-    L.polyline([[c.start.lat, c.start.lng], [c.end.lat, c.end.lng]], { color: col, weight: 5, opacity: 0.85 }).bindTooltip(`${c.name} | ${c.widthM} m`).addTo(state.cmocGroups.cm);
+    const l = L.polyline([[c.start.lat, c.start.lng], [c.end.lat, c.end.lng]], { color: col, weight: 5, opacity: 0.85 }).bindTooltip(`${c.name} | ${c.widthM} m (Clic der. borrar)`).addTo(state.cmocGroups.cm);
+    attachCmocEraser(l, () => { state.cmItems.splice(idx, 1); renderCMAndDDAA(); }, c.name);
     L.circleMarker([c.end.lat, c.end.lng], { radius: 5, color: col, fillColor: '#fff', fillOpacity: 1 }).addTo(state.cmocGroups.cm);
   });
-  state.ddaaItems.forEach(d => {
+  state.ddaaItems.forEach((d, idx) => {
     const col = d.side === 'blue' ? '#1d4ed8' : '#b91c1c';
-    L.polyline([[d.start.lat, d.start.lng], [d.end.lat, d.end.lng]], { color: col, weight: 12, opacity: 0.45 }).bindTooltip(`DDAA ${d.name}`).addTo(state.cmocGroups.ddaa);
+    const l = L.polyline([[d.start.lat, d.start.lng], [d.end.lat, d.end.lng]], { color: col, weight: 12, opacity: 0.45 }).bindTooltip(`DDAA ${d.name} (Clic der. borrar)`).addTo(state.cmocGroups.ddaa);
+    attachCmocEraser(l, () => { state.ddaaItems.splice(idx, 1); renderCMAndDDAA(); }, `DDAA ${d.name}`);
     L.marker([d.end.lat, d.end.lng], { icon: L.divIcon({ className: '', html: `<div class="px-2 py-0.5 rounded bg-obsidian-950 border ${d.side === 'blue' ? 'border-blue-400 text-blue-300' : 'border-rose-400 text-rose-300'} font-mono-tac text-[11px] font-bold">${d.name}</div>`, iconSize: [40, 22] }) }).addTo(state.cmocGroups.ddaa);
   });
   const list = document.getElementById('cmList');
@@ -172,9 +191,10 @@ function computeKillZones() {
 function renderFireAndKillZones() {
   if (!state.cmocGroups) return;
   state.cmocGroups.fire.clearLayers(); state.cmocGroups.kill.clearLayers();
-  state.fireItems.forEach(f => {
+  state.fireItems.forEach((f, idx) => {
     const col = f.side === 'blue' ? '#38bdf8' : '#f87171';
-    L.circle([f.lat, f.lng], { radius: f.radiusM, color: col, weight: 2, dashArray: '6,4', fillColor: col, fillOpacity: 0.12 }).bindTooltip(f.name).addTo(state.cmocGroups.fire);
+    const ci = L.circle([f.lat, f.lng], { radius: f.radiusM, color: col, weight: 2, dashArray: '6,4', fillColor: col, fillOpacity: 0.12 }).bindTooltip(`${f.name} (Clic der. borrar)`).addTo(state.cmocGroups.fire);
+    attachCmocEraser(ci, () => { state.fireItems.splice(idx, 1); computeKillZones(); renderFireAndKillZones(); }, f.name);
   });
   state.killZones.forEach((z, idx) => {
     L.polygon(z.coords, { color: '#ef4444', weight: 2.5, fillColor: '#dc2626', fillOpacity: 0.42 }).bindTooltip(`ZONA DE MUERTE #${idx + 1}`).addTo(state.cmocGroups.kill);
@@ -213,9 +233,10 @@ function placeCoverManual(lat, lng) {
 function renderCoverLayers() {
   if (!state.cmocGroups) return;
   state.cmocGroups.cover.clearLayers();
-  state.coverItems.forEach(c => {
+  state.coverItems.forEach((c, idx) => {
     const col = c.label.includes('Abrigo') ? '#14b8a6' : '#22c55e';
-    L.circle([c.lat, c.lng], { radius: c.radiusM, color: col, weight: 2, dashArray: '4,4', fillColor: col, fillOpacity: 0.22 }).bindTooltip(c.label).addTo(state.cmocGroups.cover);
+    const ci = L.circle([c.lat, c.lng], { radius: c.radiusM, color: col, weight: 2, dashArray: '4,4', fillColor: col, fillOpacity: 0.22 }).bindTooltip(`${c.label} (Clic der. borrar)`).addTo(state.cmocGroups.cover);
+    attachCmocEraser(ci, () => { state.coverItems.splice(idx, 1); renderCoverLayers(); }, c.label);
   });
   updateCOCBadges();
 }
@@ -239,6 +260,7 @@ function renderPC() {
     pc.num = idx + 1;
     const m = L.marker([pc.lat, pc.lng], { icon: L.divIcon({ className: '', html: `<div class="pc-marker">${pc.num}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }), draggable: true }).addTo(state.cmocGroups.pc);
     m.bindTooltip(`<strong>${pc.name}</strong><br>${pc.reason}`);
+    attachCmocEraser(m, () => { state.pcItems.splice(idx, 1); renderPC(); }, pc.name);
     m.on('dragend', (ev) => { const pos = ev.target.getLatLng(); pc.lat = pos.lat; pc.lng = pos.lng; renderPC(); });
   });
   const list = document.getElementById('pcList');

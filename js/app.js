@@ -89,6 +89,7 @@ window.onload = function() {
   });
 
   // 1. AO
+  bindClick('btnEraseTerrain', () => setTerrainDrawMode('erase'));
   bindClick('btnDrawAO', () => setTerrainDrawMode('ao'));
   bindClick('btnDrawAOFreehand', () => setTerrainDrawMode('ao_freehand'));
   bindClick('btnLoadSampleAO', loadSampleAO);
@@ -146,6 +147,11 @@ window.onload = function() {
   bindClick('btnClearObras', clearObras);
   bindClick('btnExportObrasKMZ', () => state.obrasData.length ? downloadKMZ(`Obras_de_Arte_${dStr()}.kmz`, kmlObras()) : showToast('Sin obras de arte.', 'warn'));
   bindClick('btnCloseEditObra', () => document.getElementById('modalEditObra').classList.add('hidden'));
+  bindClick('btnDeleteObra', () => {
+    const i = Number(document.getElementById('editObraIdx').value);
+    if (state.obrasData[i]) { state.obrasData.splice(i, 1); renderObrasLayers(); showToast('Obra de arte eliminada.', 'info'); }
+    document.getElementById('modalEditObra').classList.add('hidden');
+  });
   bindClick('btnSaveEditObra', () => {
     const i = Number(document.getElementById('editObraIdx').value);
     if (state.obrasData[i]) {
@@ -194,6 +200,7 @@ window.onload = function() {
   bindClick('btnExportVisPNG', exportVisibilityPNG); bindClick('btnExportVisSVG', exportVisibilitySVG);
 
   // Interfaz 3: COC / CMOC
+  bindClick('btnEraseCMOC', () => setCMOCMode('erase'));
   bindClick('btnSyncCMOC', () => { syncCMOCBaseObstacles(); showToast('Terreno sincronizado en CMOC.', 'success'); });
   bindClick('btnClearAllCMOC', () => {
     state.cmItems = []; state.ddaaItems = []; state.peaks = []; state.fireItems = []; state.killZones = []; state.coverItems = []; state.pcItems = [];
@@ -232,6 +239,11 @@ window.onload = function() {
   bindClick('btnExportPCKMZ', () => state.pcItems.length ? downloadKMZ(`Puntos_Criticos_${dStr()}.kmz`, kmlPC()) : showToast('Sin Puntos Críticos.', 'warn'));
 
   bindClick('btnCloseEditPC', () => document.getElementById('modalEditPC').classList.add('hidden'));
+  bindClick('btnDeletePCModal', () => {
+    const i = Number(document.getElementById('editPCId').value);
+    if (state.pcItems[i]) { state.pcItems.splice(i, 1); renderPC(); showToast('Punto Crítico eliminado.', 'info'); }
+    document.getElementById('modalEditPC').classList.add('hidden');
+  });
   bindClick('btnSaveEditPC', () => {
     const i = Number(document.getElementById('editPCId').value);
     if (state.pcItems[i]) { state.pcItems[i].name = document.getElementById('editPCName').value.trim() || state.pcItems[i].name; state.pcItems[i].reason = document.getElementById('editPCReason').value.trim(); renderPC(); }

@@ -77,7 +77,7 @@ function setTerrainDrawMode(mode) {
 
   const mapEl = document.getElementById('terrainMap');
   const banner = document.getElementById('terrainBanner');
-  ['btnDrawAO', 'btnDrawAOFreehand', 'btnDrawVeg', 'btnDrawSoil', 'btnDrawHydro', 'btnDrawObra', 'btnDrawLoc', 'btnDrawRoad', 'btnDrawCcmmFx']
+  ['btnDrawAO', 'btnDrawAOFreehand', 'btnDrawVeg', 'btnDrawSoil', 'btnDrawHydro', 'btnDrawObra', 'btnDrawLoc', 'btnDrawRoad', 'btnDrawCcmmFx', 'btnEraseTerrain']
     .forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
 
   if (state.drawMode === 'none') {
@@ -89,7 +89,7 @@ function setTerrainDrawMode(mode) {
     const mapBtn = {
       ao: 'btnDrawAO', ao_freehand: 'btnDrawAOFreehand', veg: 'btnDrawVeg',
       soil: 'btnDrawSoil', hydro: 'btnDrawHydro', obra: 'btnDrawObra',
-      loc: 'btnDrawLoc', road: 'btnDrawRoad', ccmm_fx: 'btnDrawCcmmFx'
+      loc: 'btnDrawLoc', road: 'btnDrawRoad', ccmm_fx: 'btnDrawCcmmFx', erase: 'btnEraseTerrain'
     };
     const texts = {
       ao: 'TRAZADO AO (PUNTOS): Clic en el mapa para agregar vértices',
@@ -100,11 +100,30 @@ function setTerrainDrawMode(mode) {
       obra: 'OBRA DE ARTE: Clic en el mapa para ubicar Puente/Túnel/Canal/Represa',
       loc: 'LOCALIDAD: Clic para marcar el perímetro urbano y pulsa "Finalizar"',
       road: 'VÍA MANUAL: Clic a lo largo de la ruta y pulsa "Finalizar"',
-      ccmm_fx: 'EFECTO CCMM: Clic para marcar zona inundada/enlodada y pulsa "Finalizar"'
+      ccmm_fx: 'EFECTO CCMM: Clic para marcar zona inundada/enlodada y pulsa "Finalizar"',
+      erase: 'MODO BORRADOR: Haz clic sobre cualquier elemento (río, vía, puente, zona...) para eliminarlo (o clic derecho en cualquier momento)'
     };
     document.getElementById(mapBtn[state.drawMode])?.classList.add('tool-active');
     banner.textContent = texts[state.drawMode];
   }
+}
+
+
+// Helper universal para eliminar elementos individuales (clic en Modo Borrador o clic derecho)
+function attachTerrainEraser(layer, onDelete, itemName) {
+  layer.on('contextmenu', (e) => {
+    if (e.originalEvent) e.originalEvent.preventDefault();
+    L.DomEvent.stopPropagation(e);
+    onDelete();
+    showToast(`Eliminado: ${itemName}`, 'info');
+  });
+  layer.on('click', (e) => {
+    if (state.drawMode === 'erase') {
+      L.DomEvent.stopPropagation(e);
+      onDelete();
+      showToast(`Eliminado: ${itemName}`, 'info');
+    }
+  });
 }
 
 // Utilidad genérica de borrador de dibujo
@@ -265,19 +284,8 @@ function renderReliefOverlay() {
   const showI = document.getElementById('chkImped').checked;
   const style = document.getElementById('selReliefStyle').value;
 
-  // Canvas principal + 3 canvas separados para KMZ (Adecuado, Restrictivo, Impeditivo)
-  const cAll = document.createElement('canvas'); cAll.width = W; cAll.height = H;
-  const cAdec = document.createElement('canvas'); cAdec.width = W; cAdec.height = H;
-  const cRestr = document.createElement('canvas'); cRestr.width = W; cRestr.height = H;
-  const cImped = document.createElement('canvas'); cImped.width = W; cImped.height = H;
-
-  const ctxAll = cAll.getContext('2d'), outAll = ctxAll.createImageData(W, H), dAll = outAll.data;
-  const ctxA = cAdec.getContext('2d'), outA = ctxA.createImageData(W, H), dA = outA.data;
-  const ctxR = cRestr.getContext('2d'), outR = ctxR.createImageData(W, H), dR = outR.data;
-  const ctxI = cImped.getContext('2d'), outI = ctxI.createImageData(W, H), dI = outI.data;
-
+  // 1. Estadísticas exactas sobre la grilla DEM nativa
   let minE = Infinity, maxE = -Infinity, sumS = 0, maxS = 0, cA = 0, cR = 0, cI = 0, total = 0;
-
   for (let y = 0; y < H; y++) {
     const lat = bounds.north - (y / H) * (bounds.north - bounds.south);
     for (let x = 0; x < W; x++) {
@@ -286,28 +294,71 @@ function renderReliefOverlay() {
       const idx = y * W + x, e = elev[idx], s = slope[idx];
       if (e < minE) minE = e; if (e > maxE) maxE = e;
       sumS += s; if (s > maxS) maxS = s; total++;
+      if (s >= th.imped) cI++; else if (s >= th.restr) cR++; else cA++;
+    }
+  }
+
+  // 2. Renderizado en Alta Definición (hasta 1024px) con interpolación bilineal suave
+  //    para eliminar bloques cuadrados en Google Earth y en la web
+  const aspect = W / H;
+  const outW = aspect >= 1 ? 1024 : Math.round(1024 * aspect);
+  const outH = aspect >= 1 ? Math.round(1024 / aspect) : 1024;
+
+  const cAll = document.createElement('canvas'); cAll.width = outW; cAll.height = outH;
+  const cAdec = document.createElement('canvas'); cAdec.width = outW; cAdec.height = outH;
+  const cRestr = document.createElement('canvas'); cRestr.width = outW; cRestr.height = outH;
+  const cImped = document.createElement('canvas'); cImped.width = outW; cImped.height = outH;
+
+  const ctxAll = cAll.getContext('2d'), outAll = ctxAll.createImageData(outW, outH), dAll = outAll.data;
+  const ctxA = cAdec.getContext('2d'), outA = ctxA.createImageData(outW, outH), dA = outA.data;
+  const ctxR = cRestr.getContext('2d'), outR = ctxR.createImageData(outW, outH), dR = outR.data;
+  const ctxI = cImped.getContext('2d'), outI = ctxI.createImageData(outW, outH), dI = outI.data;
+
+  // CRÍTICO: Pre-llenar el RGB de píxeles transparentes (alpha = 0) con el color de su propia capa.
+  // Esto elimina al 100% los bordes/halos negros al abrir los 3 PNG en Google Earth Pro.
+  const totalOut = outW * outH;
+  for (let i = 0; i < totalOut; i++) {
+    const p = i * 4;
+    dA[p] = 16;  dA[p+1] = 185; dA[p+2] = 129; dA[p+3] = 0;
+    dR[p] = 245; dR[p+1] = 158; dR[p+2] = 11;  dR[p+3] = 0;
+    dI[p] = 239; dI[p+1] = 68;  dI[p+2] = 68;  dI[p+3] = 0;
+  }
+
+  for (let py = 0; py < outH; py++) {
+    const fy = (py / (outH - 1)) * (H - 1);
+    const y0 = Math.floor(fy), y1 = Math.min(H - 1, y0 + 1), wy = fy - y0;
+    const lat = bounds.north - (py / (outH - 1)) * (bounds.north - bounds.south);
+
+    for (let px = 0; px < outW; px++) {
+      const lng = bounds.west + (px / (outW - 1)) * (bounds.east - bounds.west);
+      if (!pointInPolygon(lat, lng, state.vertices)) continue;
+
+      const fx = (px / (outW - 1)) * (W - 1);
+      const x0 = Math.floor(fx), x1 = Math.min(W - 1, x0 + 1), wx = fx - x0;
+
+      // Interpolación bilineal de la pendiente
+      const s00 = slope[y0 * W + x0], s10 = slope[y0 * W + x1];
+      const s01 = slope[y1 * W + x0], s11 = slope[y1 * W + x1];
+      const s = (s00 * (1 - wx) + s10 * wx) * (1 - wy) + (s01 * (1 - wx) + s11 * wx) * wy;
 
       const cls = s >= th.imped ? 2 : (s >= th.restr ? 1 : 0);
-      const p = idx * 4;
+      const p = (py * outW + px) * 4;
 
-      // Achurado fino doctrinal (línea de 1px cada 4px)
-      const fineHatch = ((x + y) % 4 === 0);
-      const fineCross = ((x + y) % 4 === 0) || (((x - y) % 4 + 4) % 4 === 0);
+      // Achurado fino doctrinal en HD (líneas nítidas cada 7px)
+      const fineHatch = ((px + py) % 7 === 0);
+      const fineCross = ((px + py) % 7 === 0) || (((px - py) % 7 + 7) % 7 === 0);
 
       if (cls === 0) {
-        cA++;
-        const alpha = style === 'solid' ? 110 : 38;
-        dA[p] = 16; dA[p+1] = 185; dA[p+2] = 129; dA[p+3] = alpha;
+        const alpha = style === 'solid' ? 115 : 38;
+        dA[p+3] = alpha;
         if (showA) { dAll[p] = 16; dAll[p+1] = 185; dAll[p+2] = 129; dAll[p+3] = alpha; }
       } else if (cls === 1) {
-        cR++;
-        const alpha = (style === 'solid' || fineHatch) ? (style === 'solid' ? 160 : 210) : 28;
-        dR[p] = 245; dR[p+1] = 158; dR[p+2] = 11; dR[p+3] = alpha;
+        const alpha = (style === 'solid' || fineHatch) ? (style === 'solid' ? 165 : 215) : 32;
+        dR[p+3] = alpha;
         if (showR) { dAll[p] = 245; dAll[p+1] = 158; dAll[p+2] = 11; dAll[p+3] = alpha; }
       } else {
-        cI++;
-        const alpha = (style === 'solid' || fineCross) ? (style === 'solid' ? 185 : 225) : 36;
-        dI[p] = 239; dI[p+1] = 68; dI[p+2] = 68; dI[p+3] = alpha;
+        const alpha = (style === 'solid' || fineCross) ? (style === 'solid' ? 190 : 230) : 42;
+        dI[p+3] = alpha;
         if (showI) { dAll[p] = 239; dAll[p+1] = 68; dAll[p+2] = 68; dAll[p+3] = alpha; }
       }
     }
@@ -487,7 +538,9 @@ function renderVegLayers() {
         color: col, weight: 2, fillColor: col, fillOpacity: v.cls === 'impeditivo' ? 0.45 : 0.25,
         dashArray: v.cls === 'restrictivo' ? '5,4' : ''
       }).bindTooltip(`${v.vegType} — ${v.cls.toUpperCase()} (Clic para editar)`).addTo(state.vegGroup);
+      attachTerrainEraser(poly, () => { state.vegPolys.splice(idx, 1); renderVegLayers(); }, v.vegType);
       poly.on('click', () => {
+        if (state.drawMode === 'erase') return;
         const next = v.cls === 'impeditivo' ? 'restrictivo' : (v.cls === 'restrictivo' ? 'adecuado' : 'impeditivo');
         state.vegPolys[idx].cls = next;
         renderVegLayers();
@@ -546,11 +599,12 @@ function finishSoilPoly() {
 function renderSoilLayers() {
   state.soilGroup.clearLayers();
   if (document.getElementById('chkShowSoil').checked) {
-    state.soilPolys.forEach(s => {
+    state.soilPolys.forEach((s, idx) => {
       const col = s.cls === 'impeditivo' ? '#b45309' : (s.cls === 'restrictivo' ? '#d97706' : '#a16207');
-      L.polygon(s.coords.map(p => [p.lat, p.lng]), {
+      const poly = L.polygon(s.coords.map(p => [p.lat, p.lng]), {
         color: col, weight: 2, dashArray: '4,4', fillColor: col, fillOpacity: 0.22
-      }).bindTooltip(`${s.soilType} (${s.res}) — ${s.cls.toUpperCase()}`).addTo(state.soilGroup);
+      }).bindTooltip(`${s.soilType} (${s.res}) — ${s.cls.toUpperCase()} (Clic der. borrar)`).addTo(state.soilGroup);
+      attachTerrainEraser(poly, () => { state.soilPolys.splice(idx, 1); renderSoilLayers(); }, s.soilType);
     });
   }
   document.getElementById('badgeSoil').textContent = `${state.soilPolys.length} zonas`;
@@ -604,11 +658,10 @@ function renderHydroLayers() {
   if (document.getElementById('chkShowHydro').checked) {
     state.hydroData.forEach((h, idx) => {
       const col = h.cls === 'impeditivo' ? '#ef4444' : (h.cls === 'restrictivo' ? '#38bdf8' : '#22d3ee');
-      if (h.kind === 'lake') {
-        L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: '#00e5ff', fillOpacity: 0.35 }).bindTooltip(`${h.name} | P:${h.prof}m`).addTo(state.hydroGroup);
-      } else {
-        L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 3.2 }).bindTooltip(`${h.name} | V:${h.vel}m/s P:${h.prof}m`).addTo(state.hydroGroup);
-      }
+      const hLayer = h.kind === 'lake'
+        ? L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: '#00e5ff', fillOpacity: 0.35 }).bindTooltip(`${h.name} | P:${h.prof}m (Clic der. borrar)`).addTo(state.hydroGroup)
+        : L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 3.2 }).bindTooltip(`${h.name} | V:${h.vel}m/s P:${h.prof}m (Clic der. borrar)`).addTo(state.hydroGroup);
+      attachTerrainEraser(hLayer, () => { state.hydroData.splice(idx, 1); renderHydroLayers(); }, h.name);
       // Mostrar hexágono doctrinal [V | P] en el punto medio (máx 12 para no saturar)
       if (idx < 12 && h.coords.length > 0) {
         const mid = h.coords[Math.floor(h.coords.length / 2)];
@@ -619,7 +672,9 @@ function renderHydroLayers() {
           iconSize: [74, 20], iconAnchor: [37, 10]
         });
         const m = L.marker([mid.lat, mid.lng], { icon: hexIcon }).addTo(state.hydroGroup);
+        attachTerrainEraser(m, () => { state.hydroData.splice(idx, 1); renderHydroLayers(); }, h.name);
         m.on('click', () => {
+          if (state.drawMode === 'erase') return;
           const nv = prompt(`Velocidad de corriente (m/s) para ${h.name}:`, h.vel);
           if (nv === null) return;
           const np = prompt(`Profundidad (m) para ${h.name}:`, h.prof);
@@ -689,7 +744,8 @@ function renderObrasLayers() {
       const icon = L.divIcon({ className: '', html: `<div class="obra-pin">${ob.kind}: ${ob.name.slice(0, 14)}</div>`, iconSize: [110, 20], iconAnchor: [55, 10] });
       const m = L.marker([ob.lat, ob.lng], { icon }).addTo(state.obrasGroup);
       m.bindTooltip(`<b>${ob.kind} — ${ob.name}</b><br>Cap: ${ob.cap} | Ancho: ${ob.ancho} | Largo: ${ob.largo}<br>Material: ${ob.material}`);
-      m.on('click', () => openEditObra(idx));
+      attachTerrainEraser(m, () => { state.obrasData.splice(idx, 1); renderObrasLayers(); }, `${ob.kind}: ${ob.name}`);
+      m.on('click', () => { if (state.drawMode !== 'erase') openEditObra(idx); });
     });
   }
   document.getElementById('badgeObras').textContent = `${state.obrasData.length} obras`;
@@ -746,10 +802,11 @@ function finishLocPoly() {
 function renderLocLayers() {
   state.locGroup.clearLayers();
   if (document.getElementById('chkShowLoc').checked) {
-    state.locPolys.forEach(l => {
-      L.polygon(l.coords.map(p => [p.lat, p.lng]), {
+    state.locPolys.forEach((l, idx) => {
+      const poly = L.polygon(l.coords.map(p => [p.lat, p.lng]), {
         color: '#f43f5e', weight: 2, dashArray: '3,3', fillColor: '#e11d48', fillOpacity: 0.32
-      }).bindTooltip(`${l.name} — IMPEDITIVO (ME 1-132)`).addTo(state.locGroup);
+      }).bindTooltip(`${l.name} — IMPEDITIVO (Clic der. borrar)`).addTo(state.locGroup);
+      attachTerrainEraser(poly, () => { state.locPolys.splice(idx, 1); renderLocLayers(); }, l.name);
     });
   }
   document.getElementById('badgeLoc').textContent = `${state.locPolys.length} zonas`;
@@ -818,13 +875,14 @@ function renderRoadsLayers() {
   };
 
   if (showAll) {
-    state.roadsData.forEach(r => {
+    state.roadsData.forEach((r, idx) => {
       if (r.roadType === 'asfaltada' && !fAsf) return;
       if (r.roadType === 'semiasfaltada' && !fSemi) return;
       if (r.roadType === 'trocha' && !fTro) return;
       if (r.roadType === 'camino' && !fCam) return;
-      L.polyline(r.coords.map(p => [p.lat, p.lng]), styles[r.roadType] || styles.trocha)
-        .bindTooltip(`${r.name} [${r.roadType.toUpperCase()}]`).addTo(state.roadsGroup);
+      const line = L.polyline(r.coords.map(p => [p.lat, p.lng]), styles[r.roadType] || styles.trocha)
+        .bindTooltip(`${r.name} [${r.roadType.toUpperCase()}] (Clic der. borrar)`).addTo(state.roadsGroup);
+      attachTerrainEraser(line, () => { state.roadsData.splice(idx, 1); renderRoadsLayers(); }, r.name);
     });
   }
   document.getElementById('badgeRoads').textContent = `${state.roadsData.length} tramos`;
@@ -885,12 +943,13 @@ function finishCcmmFxPoly() {
 function renderCcmmFxLayers() {
   state.ccmmFxGroup.clearLayers();
   if (document.getElementById('chkShowCcmmFx').checked) {
-    state.ccmmFxPolys.forEach(fx => {
+    state.ccmmFxPolys.forEach((fx, idx) => {
       const isInund = fx.kind === 'inundada';
-      L.polygon(fx.coords.map(p => [p.lat, p.lng]), {
+      const poly = L.polygon(fx.coords.map(p => [p.lat, p.lng]), {
         color: isInund ? '#ef4444' : '#3b82f6', weight: 2, dashArray: isInund ? '' : '5,4',
         fillColor: isInund ? '#dc2626' : '#2563eb', fillOpacity: 0.32
-      }).bindTooltip(fx.name).addTo(state.ccmmFxGroup);
+      }).bindTooltip(`${fx.name} (Clic der. borrar)`).addTo(state.ccmmFxGroup);
+      attachTerrainEraser(poly, () => { state.ccmmFxPolys.splice(idx, 1); renderCcmmFxLayers(); }, fx.name);
     });
   }
   document.getElementById('badgeCcmmFx').textContent = `${state.ccmmFxPolys.length} zonas`;

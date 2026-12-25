@@ -190,6 +190,13 @@
     <!-- ===================================================================== -->
     <section id="viewTerreno" class="tab-view">
             <aside id="terrainSidebar" class="sidebar">
+        <div class="px-3 pt-2.5 pb-2 bg-obsidian-950/90 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">9 Factores ME 1-132</span>
+          <button id="btnEraseTerrain" type="button" title="Haz clic en cualquier elemento del mapa para borrarlo (o usa clic derecho)"
+            class="px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold cursor-pointer transition">
+            ⌫ Borrador
+          </button>
+        </div>
         <div class="p-3 space-y-2.5">
 
           <!-- 1. ÁREA DE OPERACIONES (AO) -->
@@ -759,14 +766,18 @@
               KMZ General (6)
             </button>
           </div>
-          <div class="grid grid-cols-2 gap-1.5">
+          <div class="grid grid-cols-3 gap-1.5">
             <button id="btnSyncCMOC" type="button"
               class="py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer">
               ↻ Sincronizar
             </button>
             <button id="btnClearAllCMOC" type="button"
               class="py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer">
-              Limpiar CMOC
+              Limpiar
+            </button>
+            <button id="btnEraseCMOC" type="button" title="Clic sobre cualquier elemento CMOC para borrarlo"
+              class="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold cursor-pointer">
+              ⌫ Borrar
             </button>
           </div>
         </div>
@@ -960,7 +971,8 @@
         <label class="text-[11px] text-slate-400 block mb-1">Justificación Doctrinal (ME 1-132)</label>
         <textarea id="editPCReason" rows="3" class="w-full bg-obsidian-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"></textarea>
       </div>
-      <div class="flex justify-end gap-2 pt-2">
+      <div class="flex justify-between gap-2 pt-2">
+        <button id="btnDeletePCModal" type="button" class="px-3.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold cursor-pointer">Eliminar PC</button>
         <button id="btnSaveEditPC" type="button" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer">Guardar</button>
       </div>
     </div>
@@ -982,7 +994,8 @@
         <div><label class="text-[11px] text-slate-400 block mb-1">Ancho (m)</label><input id="editObraAncho" type="text" class="w-full bg-obsidian-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white" /></div>
         <div><label class="text-[11px] text-slate-400 block mb-1">Largo (m)</label><input id="editObraLargo" type="text" class="w-full bg-obsidian-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white" /></div>
       </div>
-      <div class="flex justify-end pt-2">
+      <div class="flex justify-between pt-2">
+        <button id="btnDeleteObra" type="button" class="px-3.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold cursor-pointer">Eliminar Obra</button>
         <button id="btnSaveEditObra" type="button" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer">Guardar Ficha</button>
       </div>
     </div>
