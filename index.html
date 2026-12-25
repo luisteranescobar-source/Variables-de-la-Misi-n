@@ -803,7 +803,7 @@
                 <label class="text-[10px] uppercase tracking-wider text-slate-500 block mb-1">Escalón de Planeamiento</label>
                 <select id="selEchelon" class="w-full bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-white">
                   <option value="co">Comando Operacional (DDAA: DE | CM: Brig 4–8 km)</option>
-                  <option value="de">EO / División (DDAA: Brig | CM: Bat 1.5–3 km)</option>
+                  <option value="de">EO / División (DDAA: Brig | CM: Bat 1–2 km)</option>
                   <option value="brig" selected>Brigada (DDAA: Bat | CM: Cía 500–1000 m)</option>
                   <option value="bat">Batallón (DDAA: Cía | CM: Pel 250–500 m)</option>
                 </select>
@@ -836,19 +836,21 @@
           <!-- CMOC 2: OBSERVACIÓN Y CAMPOS DE TIRO -->
           <div class="bg-obsidian-850 border border-slate-800/90 rounded-xl overflow-hidden">
             <button type="button" data-acc="accCMOC2" class="acc-toggle w-full px-3.5 py-2.5 flex items-center justify-between text-left bg-obsidian-900/60 hover:bg-obsidian-800/80 cursor-pointer">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-rose-400">2. Tiro y Zonas de Muerte</span>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-rose-400">2. Observación y Campos de Tiro</span>
               <span id="badgeFire" class="text-[10px] font-mono-tac px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">0 CT / 0 ZM</span>
             </button>
             <div id="accCMOC2" class="hidden p-3 space-y-2.5 border-t border-slate-800/80">
               <button id="btnDetectPeaks" type="button"
                 class="w-full py-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/45 text-indigo-300 text-xs font-semibold cursor-pointer">
-                ▲ Detectar Cotas Dominantes (DEM)
+                ▲ Cotas Dominantes + Líneas de Fe
               </button>
               <div class="grid grid-cols-2 gap-1.5">
                 <select id="selWeapon" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-white">
                   <option value="500">Fusil (500 m)</option>
                   <option value="1000" selected>Ametralladora (1000 m)</option>
-                  <option value="2000">Observador (2000 m)</option>
+                  <option value="600">Visor Nocturno (600 m)</option>
+                  <option value="2000">Observación Visual (2000 m)</option>
+                  <option value="3000">Binoculares (3000 m)</option>
                   <option value="3000">Mortero 81mm (3000 m)</option>
                   <option value="custom">Personalizado (m)</option>
                 </select>
@@ -856,7 +858,7 @@
               </div>
               <button id="btnPlaceFire" type="button"
                 class="w-full py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-300 text-xs font-bold cursor-pointer">
-                Colocar Campo de Tiro (Clic)
+                Colocar Alcance Real (DEM)
               </button>
               <p class="text-[10px] text-slate-400 leading-relaxed">
                 Al cruzarse 2 o más campos de tiro, se calcula automáticamente la <strong class="text-rose-300">Zona de Muerte</strong>.
@@ -878,9 +880,13 @@
               <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5 text-[11px] text-emerald-200 leading-relaxed">
                 <strong>Doctrina ME 1-132:</strong> La vegetación alta proporciona <strong>cubierta contra la observación aérea enemiga</strong>.
               </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <input id="inShelterRadius" type="number" value="5000" min="500" max="15000" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs font-mono-tac text-white" title="Radio visual/fuego para calcular abrigos (m)" placeholder="Radio (m)" />
+                <button id="btnPlaceShelterObs" type="button" class="py-1.5 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/45 text-teal-300 text-[11px] font-bold cursor-pointer">👁 Punto Abrigos</button>
+              </div>
               <button id="btnDetectCover" type="button"
                 class="w-full py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 text-xs font-bold cursor-pointer">
-                Detectar Abrigos (DEM) y Cubiertas
+                Detectar Cubiertas (Vegetación)
               </button>
               <div class="grid grid-cols-2 gap-1.5">
                 <select id="selCoverType" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-white">

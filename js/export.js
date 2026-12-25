@@ -120,7 +120,7 @@ async function encodeRawRGBAtoPNG(width, height, rgba) {
   return png;
 }
 
-async function downloadKMZ(filename, foldersXml, includeSplitRelief = false) {
+async function downloadKMZ(filename, foldersXml, includeSplitRelief = false, includeShelterImg = false) {
   const zip = new JSZip();
   const kml = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${escXml(filename)}</name>
@@ -150,6 +150,9 @@ async function downloadKMZ(filename, foldersXml, includeSplitRelief = false) {
     if (adecuado)    zip.file('files/relieve_adecuado.png',    await encodeRawRGBAtoPNG(width, height, adecuado));
     if (restrictivo) zip.file('files/relieve_restrictivo.png', await encodeRawRGBAtoPNG(width, height, restrictivo));
     if (impeditivo)  zip.file('files/relieve_impeditivo.png',  await encodeRawRGBAtoPNG(width, height, impeditivo));
+  }
+  if (includeShelterImg && state.shelterRaw && state.shelterRaw.rgba) {
+    zip.file('files/abrigos_cmoc.png', await encodeRawRGBAtoPNG(state.shelterRaw.width, state.shelterRaw.height, state.shelterRaw.rgba));
   }
 
   const blob = await zip.generateAsync({ type: 'blob' });
@@ -231,12 +234,57 @@ const kmlCcmmFx = () => !state.ccmmFxPolys.length ? '' :
     `<Placemark><name>${escXml(fx.name)}</name><styleUrl>${fx.kind === 'inundada' ? '#fxInund' : '#fxAfect'}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(fx.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`
   ).join('')}</Folder>`;
 
-// --- CARPETAS KML DE CMOC ---
-const kmlCM = () => !state.cmItems.length ? '' : `<Folder><name>Corredores de Movilidad (CM)</name>${state.cmItems.map(c => `<Placemark><name>${escXml(c.name)} (${c.widthM}m)</name><styleUrl>#${c.side}Style</styleUrl><LineString><coordinates>${coordsToKml([c.start, c.end])}</coordinates></LineString></Placemark>`).join('')}</Folder>`;
-const kmlDDAA = () => !state.ddaaItems.length ? '' : `<Folder><name>Direcciones de Aproximación (DDAA)</name>${state.ddaaItems.map(d => `<Placemark><name>${escXml(d.name)}</name><styleUrl>#${d.side}Style</styleUrl><LineString><coordinates>${coordsToKml([d.start, d.end])}</coordinates></LineString></Placemark>`).join('')}</Folder>`;
-const kmlFire = () => !state.fireItems.length ? '' : `<Folder><name>Observación y Campos de Tiro</name>${state.fireItems.map(f => `<Placemark><name>${escXml(f.name)}</name><styleUrl>#${f.side}Style</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${circleToKmlCoords(f.lat, f.lng, f.radiusM)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('')}</Folder>`;
+// --- CARPETAS KML DE CMOC (v8: >——<, Flecha DDAA, Viewshed, Abrigos DEM) ---
+const kmlCM = () => {
+  if (!state.cmItems.length) return '';
+  return `<Folder><name>Corredores de Movilidad (CM)</name>${state.cmItems.map(c => {
+    const g = buildCorridorGeometry(c.start, c.end, c.widthM);
+    return `<Placemark><name>${escXml(c.name)} [${escXml(c.sym || '|')}] (${c.widthM}m)</name><styleUrl>#${c.side}Style</styleUrl>
+      <MultiGeometry>
+        <LineString><coordinates>${coordsToKml(g.axis)}</coordinates></LineString>
+        <LineString><coordinates>${coordsToKml(g.forkStart)}</coordinates></LineString>
+        <LineString><coordinates>${coordsToKml(g.forkEnd)}</coordinates></LineString>
+      </MultiGeometry></Placemark>`;
+  }).join('')}</Folder>`;
+};
+
+const kmlDDAA = () => {
+  if (!state.ddaaItems.length) return '';
+  return `<Folder><name>Direcciones de Aproximación (DDAA)</name>${state.ddaaItems.map(d =>
+    `<Placemark><name>${escXml(d.name)}</name><styleUrl>#${d.side}Style</styleUrl><LineString><coordinates>${coordsToKml(d.outline || [])}</coordinates></LineString></Placemark>`
+  ).join('')}</Folder>`;
+};
+
+const kmlFire = () => {
+  let xml = '';
+  if (state.ridgeLines.length) {
+    xml += `<Folder><name>Líneas de Fe (Crestas)</name>${state.ridgeLines.map((l, i) =>
+      `<Placemark><name>Línea de Fe ${i + 1}</name><styleUrl>#hydroStyle</styleUrl><LineString><coordinates>${coordsToKml(l)}</coordinates></LineString></Placemark>`
+    ).join('')}</Folder>`;
+  }
+  if (state.fireItems.length) {
+    xml += `<Folder><name>Observación y Campos de Tiro (Viewshed DEM)</name>${state.fireItems.map(f =>
+      `<Placemark><name>${escXml(f.name)}</name><styleUrl>#${f.side}Style</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(f.polyCoords || [], true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`
+    ).join('')}</Folder>`;
+  }
+  return xml;
+};
+
 const kmlKill = () => !state.killZones.length ? '' : `<Folder><name>Zonas de Muerte</name>${state.killZones.map((z, i) => `<Placemark><name>Zona de Muerte ${i + 1}</name><styleUrl>#killStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(z.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('')}</Folder>`;
-const kmlCover = () => !state.coverItems.length ? '' : `<Folder><name>Cubiertas y Abrigos</name>${state.coverItems.map(c => `<Placemark><name>${escXml(c.label)}</name><styleUrl>#coverStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${circleToKmlCoords(c.lat, c.lng, c.radiusM)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('')}</Folder>`;
+
+const kmlCover = () => {
+  let sub = '';
+  if (state.shelterRaw && state.dem) {
+    const b = state.dem.bounds;
+    sub += `<GroundOverlay><name>Abrigos (Espacios Muertos DEM)</name><Icon><href>files/abrigos_cmoc.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>`;
+  }
+  sub += state.coverItems.map(c => {
+    const ring = (c.coords && c.coords.length >= 3) ? coordsToKml(c.coords, true) : circleToKmlCoords(c.lat, c.lng, c.radiusM);
+    return `<Placemark><name>${escXml(c.label)}</name><styleUrl>#coverStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  }).join('');
+  return sub ? `<Folder><name>Cubiertas y Abrigos</name>${sub}</Folder>` : '';
+};
+
 const kmlPC = () => !state.pcItems.length ? '' : `<Folder><name>Puntos Críticos</name>${state.pcItems.map(pc => `<Placemark><name>(${pc.num}) ${escXml(pc.name)}</name><description>${escXml(pc.reason)}</description><Point><coordinates>${pc.lng.toFixed(6)},${pc.lat.toFixed(6)},0</coordinates></Point></Placemark>`).join('')}</Folder>`;
 
 // --- GUARDAR / CARGAR JSON ---

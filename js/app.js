@@ -82,7 +82,7 @@ window.onload = function() {
   bindClick('btnTopKMZ', () => {
     if (state.activeTab === 'coc') {
       const xml = kmlCM() + kmlDDAA() + kmlFire() + kmlKill() + kmlCover() + kmlPC();
-      return xml.trim() ? downloadKMZ(`CMOC_General_${dStr()}.kmz`, xml, false) : showToast('Agrega elementos en CMOC primero.', 'warn');
+      return xml.trim() ? downloadKMZ(`CMOC_General_${dStr()}.kmz`, xml, false, Boolean(state.shelterRaw)) : showToast('Agrega elementos en CMOC primero.', 'warn');
     }
     const xml = kmlAO() + kmlReliefSplit() + kmlVeg() + kmlSoil() + kmlHydro() + kmlObras() + kmlLoc() + kmlRoads() + kmlCcmmFx();
     return xml.trim() ? downloadKMZ(`Terreno_General_${dStr()}.kmz`, xml, Boolean(state.dem)) : showToast('Traza el AO primero.', 'warn');
@@ -204,13 +204,13 @@ window.onload = function() {
   bindClick('btnEraseCMOC', () => setCMOCMode('erase'));
   bindClick('btnSyncCMOC', () => { syncCMOCBaseObstacles(); showToast('Terreno sincronizado en CMOC.', 'success'); });
   bindClick('btnClearAllCMOC', () => {
-    state.cmItems = []; state.ddaaItems = []; state.peaks = []; state.fireItems = []; state.killZones = []; state.coverItems = []; state.pcItems = [];
+    state.cmItems = []; state.ddaaItems = []; state.peaks = []; state.ridgeLines = []; state.fireItems = []; state.killZones = []; state.coverItems = []; state.shelterOrigin = null; state.shelterRaw = null; state.pcItems = [];
     if (state.cmocGroups) Object.keys(state.cmocGroups).forEach(k => { if (k !== 'base') state.cmocGroups[k].clearLayers(); });
     renderCMAndDDAA(); renderFireAndKillZones(); renderCoverLayers(); renderPC(); showToast('CMOC limpiado.', 'info');
   });
   bindClick('btnExportCMOCGeneralKMZ', () => {
     const xml = kmlCM() + kmlDDAA() + kmlFire() + kmlKill() + kmlCover() + kmlPC();
-    return xml.trim() ? downloadKMZ(`CMOC_General_${dStr()}.kmz`, xml, false) : showToast('Agrega elementos en CMOC primero.', 'warn');
+    return xml.trim() ? downloadKMZ(`CMOC_General_${dStr()}.kmz`, xml, false, Boolean(state.shelterRaw)) : showToast('Agrega elementos en CMOC primero.', 'warn');
   });
   bindClick('btnSideBlue', () => {
     state.cmocSide = 'blue';
@@ -231,9 +231,10 @@ window.onload = function() {
   bindClick('btnClearFire', () => { state.fireItems = []; state.killZones = []; renderFireAndKillZones(); });
   bindClick('btnExportFireKMZ', () => state.fireItems.length ? downloadKMZ(`Tiro_ZM_${dStr()}.kmz`, kmlFire() + kmlKill()) : showToast('Sin Campos de Tiro.', 'warn'));
 
+  bindClick('btnPlaceShelterObs', () => setCMOCMode('shelter_obs'));
   bindClick('btnDetectCover', detectCoverAndShelter); bindClick('btnPlaceCoverManual', () => setCMOCMode('cover_manual'));
-  bindClick('btnClearCover', () => { state.coverItems = []; renderCoverLayers(); });
-  bindClick('btnExportCoverKMZ', () => state.coverItems.length ? downloadKMZ(`Cubiertas_Abrigos_${dStr()}.kmz`, kmlCover()) : showToast('Sin Cubiertas.', 'warn'));
+  bindClick('btnClearCover', clearCoverAndShelter);
+  bindClick('btnExportCoverKMZ', () => (state.coverItems.length || state.shelterRaw) ? downloadKMZ(`Cubiertas_Abrigos_${dStr()}.kmz`, kmlCover(), false, Boolean(state.shelterRaw)) : showToast('Sin Cubiertas ni Abrigos.', 'warn'));
 
   bindClick('btnSuggestPC', suggestPC); bindClick('btnPlacePC', () => setCMOCMode('pc'));
   bindClick('btnClearPC', () => { state.pcItems = []; renderPC(); });

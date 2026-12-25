@@ -14,10 +14,10 @@ const FORCE_THRESHOLDS = {
 };
 
 const ECHELON_SPECS = {
-  co:   { name: 'Comando Operacional', ddaa: 'División', cm: 'Brigada', minW: 4000, maxW: 8000 },
-  de:   { name: 'EO / División',       ddaa: 'Brigada',  cm: 'Batallón', minW: 1500, maxW: 3000 },
-  brig: { name: 'Brigada',             ddaa: 'Batallón', cm: 'Compañía', minW: 500,  maxW: 1000 },
-  bat:  { name: 'Batallón',            ddaa: 'Compañía', cm: 'Pelotón',  minW: 250,  maxW: 500 }
+  co:   { name: 'Comando Operacional', ddaa: 'División', cm: 'Brigada',  sym: 'X',   minW: 4000, maxW: 8000 },
+  de:   { name: 'EO / División',       ddaa: 'Brigada',  cm: 'Batallón', sym: '||',  minW: 1000, maxW: 2000 },
+  brig: { name: 'Brigada',             ddaa: 'Batallón', cm: 'Compañía', sym: '|',   minW: 500,  maxW: 1000 },
+  bat:  { name: 'Batallón',            ddaa: 'Compañía', cm: 'Pelotón',  sym: '•••', minW: 250,  maxW: 500 }
 };
 
 // Tabla ME 1-132 pág. 4-9: Naturaleza del Suelo según resistencia
@@ -91,7 +91,7 @@ const state = {
 
   // Interfaz 3: COC / CMOC
   cmocMode: 'none', cmocSide: 'blue', cmStartPt: null, cmPreviewLayer: null,
-  cmItems: [], ddaaItems: [], peaks: [], fireItems: [], killZones: [], coverItems: [], pcItems: [],
+  cmItems: [], ddaaItems: [], peaks: [], ridgeLines: [], fireItems: [], killZones: [], coverItems: [], shelterOrigin: null, shelterOverlay: null, shelterRaw: null, pcItems: [],
   cmocGroups: null
 };
 
