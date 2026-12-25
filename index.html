@@ -371,6 +371,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowVeg" type="checkbox" checked class="accent-lime-400" /> Mostrar en mapa</label>
                 <button id="btnClearVeg" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="vegList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin áreas de vegetación</div></div>
               <button id="btnExportVegKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Vegetación (KMZ)</button>
             </div>
           </div>
@@ -411,6 +412,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowSoil" type="checkbox" checked class="accent-amber-500" /> Mostrar en mapa</label>
                 <button id="btnClearSoil" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="soilList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin zonas de suelo</div></div>
               <button id="btnExportSoilKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Suelo (KMZ)</button>
             </div>
           </div>
@@ -433,6 +435,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowHydro" type="checkbox" checked class="accent-cyan-400" /> Mostrar en mapa</label>
                 <button id="btnClearHydro" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="hydroList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin ríos ni lagos</div></div>
               <button id="btnExportHydroKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Hidrografía (KMZ)</button>
             </div>
           </div>
@@ -461,6 +464,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowObras" type="checkbox" checked class="accent-purple-400" /> Mostrar en mapa</label>
                 <button id="btnClearObras" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="obrasList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin obras de arte</div></div>
               <button id="btnExportObrasKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Obras de Arte (KMZ)</button>
             </div>
           </div>
@@ -483,6 +487,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowLoc" type="checkbox" checked class="accent-rose-400" /> Mostrar en mapa</label>
                 <button id="btnClearLoc" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="locList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin localidades</div></div>
               <button id="btnExportLocKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Localidades (KMZ)</button>
             </div>
           </div>
@@ -517,6 +522,8 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowRoads" type="checkbox" checked class="accent-amber-400" /> Mostrar en mapa</label>
                 <button id="btnClearRoads" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <input id="inSearchRoads" type="text" placeholder="Buscar vía o tipo..." class="w-full bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1 text-[11px] text-white" />
+              <div id="roadsList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin vías cargadas</div></div>
               <button id="btnExportRoadsKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Vías (KMZ por Tipo)</button>
             </div>
           </div>
@@ -543,6 +550,7 @@
                 <label class="flex items-center gap-1.5 cursor-pointer text-slate-300"><input id="chkShowCcmmFx" type="checkbox" checked class="accent-sky-400" /> Mostrar en mapa</label>
                 <button id="btnClearCcmmFx" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
+              <div id="ccmmFxList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin zonas afectadas</div></div>
               <button id="btnExportCcmmFxKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Efectos CCMM (KMZ)</button>
             </div>
           </div>

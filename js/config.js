@@ -47,6 +47,7 @@ const state = {
   force: 'pie', dem: null, reliefOverlay: null,
   reliefDataUrl: null,
   reliefSplitUrls: { adecuado: null, restrictivo: null, impeditivo: null },
+  reliefSplitRaw: { width: 0, height: 0, adecuado: null, restrictivo: null, impeditivo: null },
   reliefStats: null,
 
   // 3. Vegetación

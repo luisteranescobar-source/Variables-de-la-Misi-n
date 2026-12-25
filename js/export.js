@@ -20,6 +20,106 @@ function escXml(str) {
   return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+
+// --- CODIFICADOR PNG DIRECTO (UNPREMULTIPLIED RGBA — CERO HALOS NEGROS EN GOOGLE EARTH) ---
+const PNG_CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function pngCrc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = PNG_CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(typeStr, data) {
+  const chunk = new Uint8Array(12 + data.length);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, data.length, false);
+  for (let i = 0; i < 4; i++) chunk[4 + i] = typeStr.charCodeAt(i);
+  chunk.set(data, 8);
+  dv.setUint32(8 + data.length, pngCrc32(chunk.subarray(4, 8 + data.length)), false);
+  return chunk;
+}
+
+function zlibStoreFallback(raw) {
+  const maxBlock = 65535;
+  const numBlocks = Math.ceil(raw.length / maxBlock) || 1;
+  const out = new Uint8Array(2 + raw.length + numBlocks * 5 + 4);
+  out[0] = 0x78; out[1] = 0x01;
+  let pos = 2, srcPos = 0, s1 = 1, s2 = 0;
+  for (let i = 0; i < raw.length; i++) {
+    s1 = (s1 + raw[i]) % 65521;
+    s2 = (s2 + s1) % 65521;
+  }
+  for (let b = 0; b < numBlocks; b++) {
+    const len = Math.min(maxBlock, raw.length - srcPos);
+    const isLast = (b === numBlocks - 1) ? 1 : 0;
+    out[pos++] = isLast;
+    out[pos++] = len & 0xff; out[pos++] = (len >>> 8) & 0xff;
+    const nlen = (~len) & 0xffff;
+    out[pos++] = nlen & 0xff; out[pos++] = (nlen >>> 8) & 0xff;
+    out.set(raw.subarray(srcPos, srcPos + len), pos);
+    pos += len; srcPos += len;
+  }
+  const adler = ((s2 << 16) | s1) >>> 0;
+  const dv = new DataView(out.buffer);
+  dv.setUint32(pos, adler, false);
+  return out;
+}
+
+async function encodeRawRGBAtoPNG(width, height, rgba) {
+  const stride = width * 4;
+  const raw = new Uint8Array(height * (stride + 1));
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0; // filter type None
+    raw.set(rgba.subarray(y * stride, (y + 1) * stride), rowStart + 1);
+  }
+  let compressed;
+  if (typeof CompressionStream !== 'undefined') {
+    try {
+      const cs = new CompressionStream('deflate');
+      const writer = cs.writable.getWriter();
+      writer.write(raw);
+      writer.close();
+      const buf = await new Response(cs.readable).arrayBuffer();
+      compressed = new Uint8Array(buf);
+    } catch (_) {
+      compressed = zlibStoreFallback(raw);
+    }
+  } else {
+    compressed = zlibStoreFallback(raw);
+  }
+
+  const ihdr = new Uint8Array(13);
+  const idv = new DataView(ihdr.buffer);
+  idv.setUint32(0, width, false);
+  idv.setUint32(4, height, false);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const cIHDR = pngChunk('IHDR', ihdr);
+  const cIDAT = pngChunk('IDAT', compressed);
+  const cIEND = pngChunk('IEND', new Uint8Array(0));
+
+  const png = new Uint8Array(sig.length + cIHDR.length + cIDAT.length + cIEND.length);
+  let p = 0;
+  png.set(sig, p); p += sig.length;
+  png.set(cIHDR, p); p += cIHDR.length;
+  png.set(cIDAT, p); p += cIDAT.length;
+  png.set(cIEND, p);
+  return png;
+}
+
 async function downloadKMZ(filename, foldersXml, includeSplitRelief = false) {
   const zip = new JSZip();
   const kml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -45,10 +145,11 @@ async function downloadKMZ(filename, foldersXml, includeSplitRelief = false) {
 </Document></kml>`;
   zip.file('doc.kml', kml);
 
-  if (includeSplitRelief && state.dem) {
-    if (state.reliefSplitUrls.adecuado)    zip.file('files/relieve_adecuado.png',    state.reliefSplitUrls.adecuado.split(',')[1],    { base64: true });
-    if (state.reliefSplitUrls.restrictivo) zip.file('files/relieve_restrictivo.png', state.reliefSplitUrls.restrictivo.split(',')[1], { base64: true });
-    if (state.reliefSplitUrls.impeditivo)  zip.file('files/relieve_impeditivo.png',  state.reliefSplitUrls.impeditivo.split(',')[1],  { base64: true });
+  if (includeSplitRelief && state.dem && state.reliefSplitRaw) {
+    const { width, height, adecuado, restrictivo, impeditivo } = state.reliefSplitRaw;
+    if (adecuado)    zip.file('files/relieve_adecuado.png',    await encodeRawRGBAtoPNG(width, height, adecuado));
+    if (restrictivo) zip.file('files/relieve_restrictivo.png', await encodeRawRGBAtoPNG(width, height, restrictivo));
+    if (impeditivo)  zip.file('files/relieve_impeditivo.png',  await encodeRawRGBAtoPNG(width, height, impeditivo));
   }
 
   const blob = await zip.generateAsync({ type: 'blob' });

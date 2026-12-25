@@ -375,6 +375,13 @@ function renderReliefOverlay() {
     restrictivo: cR > 0 ? cRestr.toDataURL('image/png') : null,
     impeditivo: cI > 0 ? cImped.toDataURL('image/png') : null
   };
+  state.reliefSplitRaw = {
+    width: outW,
+    height: outH,
+    adecuado: cA > 0 ? new Uint8Array(dA) : null,
+    restrictivo: cR > 0 ? new Uint8Array(dR) : null,
+    impeditivo: cI > 0 ? new Uint8Array(dI) : null
+  };
 
   if (state.reliefOverlay) state.terrainMap.removeLayer(state.reliefOverlay);
   state.reliefOverlay = L.imageOverlay(state.reliefDataUrl, [[bounds.south, bounds.west], [bounds.north, bounds.east]], {
@@ -418,6 +425,7 @@ function clearRelief() {
   if (state.reliefOverlay && state.terrainMap) state.terrainMap.removeLayer(state.reliefOverlay);
   state.reliefOverlay = null; state.reliefDataUrl = null; state.dem = null; state.reliefStats = null;
   state.reliefSplitUrls = { adecuado: null, restrictivo: null, impeditivo: null };
+  state.reliefSplitRaw = { width: 0, height: 0, adecuado: null, restrictivo: null, impeditivo: null };
   document.getElementById('statsSection').classList.add('hidden');
   document.getElementById('liveInspector').classList.add('hidden');
   document.getElementById('badgeRelieve').textContent = 'Sin DEM';
@@ -549,6 +557,7 @@ function renderVegLayers() {
     });
   }
   document.getElementById('badgeVeg').textContent = `${state.vegPolys.length} zonas`;
+  renderVegList();
 }
 
 function clearVeg() { state.vegPolys = []; state.vegDraft = []; if (state.vegDraftLayer) { state.terrainMap.removeLayer(state.vegDraftLayer); state.vegDraftLayer = null; } renderVegLayers(); }
@@ -608,6 +617,7 @@ function renderSoilLayers() {
     });
   }
   document.getElementById('badgeSoil').textContent = `${state.soilPolys.length} zonas`;
+  renderSoilList();
 }
 function clearSoil() { state.soilPolys = []; state.soilDraft = []; if (state.soilDraftLayer) { state.terrainMap.removeLayer(state.soilDraftLayer); state.soilDraftLayer = null; } renderSoilLayers(); }
 
@@ -689,6 +699,7 @@ function renderHydroLayers() {
     });
   }
   document.getElementById('badgeHydro').textContent = `${state.hydroData.length} elem`;
+  renderHydroList();
 }
 function clearHydro() { state.hydroData = []; state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; } renderHydroLayers(); }
 
@@ -749,6 +760,7 @@ function renderObrasLayers() {
     });
   }
   document.getElementById('badgeObras').textContent = `${state.obrasData.length} obras`;
+  renderObrasList();
 }
 
 function openEditObra(idx) {
@@ -810,6 +822,7 @@ function renderLocLayers() {
     });
   }
   document.getElementById('badgeLoc').textContent = `${state.locPolys.length} zonas`;
+  renderLocList();
 }
 function clearLoc() { state.locPolys = []; state.locDraft = []; if (state.locDraftLayer) { state.terrainMap.removeLayer(state.locDraftLayer); state.locDraftLayer = null; } renderLocLayers(); }
 
@@ -886,6 +899,7 @@ function renderRoadsLayers() {
     });
   }
   document.getElementById('badgeRoads').textContent = `${state.roadsData.length} tramos`;
+  renderRoadsList();
 }
 function clearRoads() { state.roadsData = []; state.roadDraft = []; if (state.roadDraftLayer) { state.terrainMap.removeLayer(state.roadDraftLayer); state.roadDraftLayer = null; } renderRoadsLayers(); }
 
@@ -953,5 +967,191 @@ function renderCcmmFxLayers() {
     });
   }
   document.getElementById('badgeCcmmFx').textContent = `${state.ccmmFxPolys.length} zonas`;
+  renderCcmmFxList();
 }
 function clearCcmmFx() { state.ccmmFxPolys = []; state.ccmmFxDraft = []; if (state.ccmmFxDraftLayer) { state.terrainMap.removeLayer(state.ccmmFxDraftLayer); state.ccmmFxDraftLayer = null; } renderCcmmFxLayers(); }
+
+
+// =========================================================================
+// LISTAS INTERACTIVAS DE CALCOS (UBICAR ◎, EDITAR ✎, ELIMINAR ✕)
+// =========================================================================
+function focusCoordsOnTerrain(coordsOrPt) {
+  if (!state.terrainMap) return;
+  if (Array.isArray(coordsOrPt) && coordsOrPt.length > 0) {
+    const mid = coordsOrPt[Math.floor(coordsOrPt.length / 2)];
+    state.terrainMap.setView([mid.lat, mid.lng], Math.max(state.terrainMap.getZoom(), 15));
+  } else if (coordsOrPt && typeof coordsOrPt.lat === 'number') {
+    state.terrainMap.setView([coordsOrPt.lat, coordsOrPt.lng], Math.max(state.terrainMap.getZoom(), 16));
+  }
+}
+
+function renderVegList() {
+  const el = document.getElementById('vegList');
+  if (!el) return;
+  if (!state.vegPolys.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin áreas de vegetación</div>'; return; }
+  el.innerHTML = state.vegPolys.map((v, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-lime-300 font-semibold">${v.vegType}</span> <span class="text-[9.5px] text-slate-400">(${v.cls})</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusVeg(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editVegItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteVegItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusVeg = (i) => { if (state.vegPolys[i]) focusCoordsOnTerrain(state.vegPolys[i].coords); };
+window.editVegItem = (i) => {
+  const v = state.vegPolys[i]; if (!v) return;
+  const nt = prompt('Tipo de vegetación:', v.vegType);
+  if (nt !== null && nt.trim()) v.vegType = nt.trim();
+  const nc = prompt('Clasificación (impeditivo / restrictivo / adecuado):', v.cls);
+  if (nc && ['impeditivo', 'restrictivo', 'adecuado'].includes(nc.trim().toLowerCase())) v.cls = nc.trim().toLowerCase();
+  renderVegLayers();
+};
+window.deleteVegItem = (i) => { state.vegPolys.splice(i, 1); renderVegLayers(); };
+
+function renderSoilList() {
+  const el = document.getElementById('soilList');
+  if (!el) return;
+  if (!state.soilPolys.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin zonas de suelo</div>'; return; }
+  el.innerHTML = state.soilPolys.map((s, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-amber-300 font-semibold">${s.soilType}</span> <span class="text-[9.5px] text-slate-400">(${s.res} · ${s.cls})</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusSoil(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editSoilItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteSoilItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusSoil = (i) => { if (state.soilPolys[i]) focusCoordsOnTerrain(state.soilPolys[i].coords); };
+window.editSoilItem = (i) => {
+  const s = state.soilPolys[i]; if (!s) return;
+  const nt = prompt('Tipo de suelo (ME 1-132):', s.soilType);
+  if (nt !== null && nt.trim()) s.soilType = nt.trim();
+  const nc = prompt('Clasificación (impeditivo / restrictivo / adecuado):', s.cls);
+  if (nc && ['impeditivo', 'restrictivo', 'adecuado'].includes(nc.trim().toLowerCase())) s.cls = nc.trim().toLowerCase();
+  renderSoilLayers();
+};
+window.deleteSoilItem = (i) => { state.soilPolys.splice(i, 1); renderSoilLayers(); };
+
+function renderHydroList() {
+  const el = document.getElementById('hydroList');
+  if (!el) return;
+  if (!state.hydroData.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin ríos ni lagos</div>'; return; }
+  el.innerHTML = state.hydroData.slice(0, 60).map((h, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-cyan-300 font-semibold">${h.name}</span> <span class="text-[9.5px] text-slate-400">V:${h.vel} P:${h.prof} (${h.cls})</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusHydro(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editHydroItem(${i})" title="Editar V/P" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteHydroItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusHydro = (i) => { if (state.hydroData[i]) focusCoordsOnTerrain(state.hydroData[i].coords); };
+window.editHydroItem = (i) => {
+  const h = state.hydroData[i]; if (!h) return;
+  const nn = prompt('Nombre del cauce/cuerpo de agua:', h.name);
+  if (nn !== null && nn.trim()) h.name = nn.trim();
+  const nv = prompt('Velocidad de corriente (m/s):', h.vel);
+  if (nv !== null && !isNaN(Number(nv))) h.vel = Number(nv);
+  const np = prompt('Profundidad (m):', h.prof);
+  if (np !== null && !isNaN(Number(np))) h.prof = Number(np);
+  h.cls = (h.prof > 1.2 || h.vel > 1.5) ? 'impeditivo' : (h.prof > 0.6 ? 'restrictivo' : 'adecuado');
+  renderHydroLayers();
+};
+window.deleteHydroItem = (i) => { state.hydroData.splice(i, 1); renderHydroLayers(); };
+
+function renderObrasList() {
+  const el = document.getElementById('obrasList');
+  if (!el) return;
+  if (!state.obrasData.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin obras de arte</div>'; return; }
+  el.innerHTML = state.obrasData.map((ob, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-purple-300 font-semibold">${ob.kind}:</span> ${ob.name} <span class="text-[9.5px] text-slate-400">(${ob.cap})</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusObra(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="openEditObra(${i})" title="Editar Ficha" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteObraItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusObra = (i) => { if (state.obrasData[i]) focusCoordsOnTerrain(state.obrasData[i]); };
+window.deleteObraItem = (i) => { state.obrasData.splice(i, 1); renderObrasLayers(); };
+
+function renderLocList() {
+  const el = document.getElementById('locList');
+  if (!el) return;
+  if (!state.locPolys.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin localidades</div>'; return; }
+  el.innerHTML = state.locPolys.map((l, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-rose-300 font-semibold">${l.name}</span> <span class="text-[9.5px] text-slate-400">(Impeditivo)</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusLoc(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editLocItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteLocItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusLoc = (i) => { if (state.locPolys[i]) focusCoordsOnTerrain(state.locPolys[i].coords); };
+window.editLocItem = (i) => {
+  const l = state.locPolys[i]; if (!l) return;
+  const nn = prompt('Nombre de la localidad:', l.name);
+  if (nn !== null && nn.trim()) { l.name = nn.trim(); renderLocLayers(); }
+};
+window.deleteLocItem = (i) => { state.locPolys.splice(i, 1); renderLocLayers(); };
+
+function renderRoadsList() {
+  const el = document.getElementById('roadsList');
+  if (!el) return;
+  const q = (document.getElementById('inSearchRoads')?.value || '').trim().toLowerCase();
+  const filtered = state.roadsData.map((r, idx) => ({ r, idx })).filter(({ r }) =>
+    !q || r.name.toLowerCase().includes(q) || r.roadType.toLowerCase().includes(q)
+  );
+  if (!filtered.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin vías que coincidan</div>'; return; }
+  el.innerHTML = filtered.slice(0, 60).map(({ r, idx }) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-amber-300 font-semibold">${r.name}</span> <span class="text-[9.5px] text-slate-400">[${r.roadType}]</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusRoad(${idx})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editRoadItem(${idx})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteRoadItem(${idx})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('') + (filtered.length > 60 ? `<div class="text-center text-[9.5px] text-slate-500">Mostrando 60 de ${filtered.length} vías (usa el buscador)</div>` : '');
+}
+window.focusRoad = (i) => { if (state.roadsData[i]) focusCoordsOnTerrain(state.roadsData[i].coords); };
+window.editRoadItem = (i) => {
+  const r = state.roadsData[i]; if (!r) return;
+  const nn = prompt('Nombre de la vía:', r.name);
+  if (nn !== null && nn.trim()) r.name = nn.trim();
+  const nt = prompt('Tipo de vía (asfaltada / semiasfaltada / trocha / camino):', r.roadType);
+  if (nt && ['asfaltada', 'semiasfaltada', 'trocha', 'camino'].includes(nt.trim().toLowerCase())) r.roadType = nt.trim().toLowerCase();
+  renderRoadsLayers();
+};
+window.deleteRoadItem = (i) => { state.roadsData.splice(i, 1); renderRoadsLayers(); };
+
+function renderCcmmFxList() {
+  const el = document.getElementById('ccmmFxList');
+  if (!el) return;
+  if (!state.ccmmFxPolys.length) { el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin zonas afectadas</div>'; return; }
+  el.innerHTML = state.ccmmFxPolys.map((fx, i) => `
+    <div class="flex items-center justify-between gap-1 bg-obsidian-900 px-2 py-1 rounded">
+      <div class="truncate"><span class="text-sky-300 font-semibold">${fx.name}</span></div>
+      <div class="flex gap-1.5 shrink-0">
+        <button type="button" onclick="focusCcmmFx(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+        <button type="button" onclick="editCcmmFxItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+        <button type="button" onclick="deleteCcmmFxItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+      </div>
+    </div>`).join('');
+}
+window.focusCcmmFx = (i) => { if (state.ccmmFxPolys[i]) focusCoordsOnTerrain(state.ccmmFxPolys[i].coords); };
+window.editCcmmFxItem = (i) => {
+  const fx = state.ccmmFxPolys[i]; if (!fx) return;
+  const nn = prompt('Descripción de la zona:', fx.name);
+  if (nn !== null && nn.trim()) fx.name = nn.trim();
+  const nk = prompt('Tipo (inundada / afectada):', fx.kind);
+  if (nk && ['inundada', 'afectada'].includes(nk.trim().toLowerCase())) fx.kind = nk.trim().toLowerCase();
+  renderCcmmFxLayers();
+};
+window.deleteCcmmFxItem = (i) => { state.ccmmFxPolys.splice(i, 1); renderCcmmFxLayers(); };

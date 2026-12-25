@@ -180,6 +180,7 @@ window.onload = function() {
   ['chkShowRoads', 'chkRoadAsf', 'chkRoadSemi', 'chkRoadTrocha', 'chkRoadCamino'].forEach(id =>
     document.getElementById(id).addEventListener('change', renderRoadsLayers)
   );
+  document.getElementById('inSearchRoads')?.addEventListener('input', renderRoadsList);
   bindClick('btnClearRoads', clearRoads);
   bindClick('btnExportRoadsKMZ', () => state.roadsData.length ? downloadKMZ(`Sistema_Transportes_${dStr()}.kmz`, kmlRoads()) : showToast('Sin vías.', 'warn'));
 
