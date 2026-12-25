@@ -1,604 +1,384 @@
-// ============================================================================
-// TERRENO.JS - Mapa Terreno, AO (UTM/LatLon), Motor DEM, Vegetación, Vías e Hidrografía
-// ============================================================================
+// =========================================================================
+// INTERFAZ 1: TERRENO
+// =========================================================================
+function initTerrainMap() {
+  if (typeof L === 'undefined') return showToast('Leaflet no cargó.', 'error');
+  const layers = createBaseLayers();
+  const map = L.map('terrainMap', { center: [-11.943, -76.697], zoom: 12, layers: [layers.defaultLayer] });
+  L.control.layers(layers.baseMaps, layers.overlays, { position: 'topright' }).addTo(map);
+  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
-window.mapTerreno = null;
-let aoLayerGroup = null;
-let aoPolygonLayer = null;
-let reliefOverlay = null;
-let vegLayerGroup = null;
-let roadsLayerGroup = null;
-let hydroLayerGroup = null;
+  state.aoMarkersGroup = L.layerGroup().addTo(map);
+  state.vegGroup = L.layerGroup().addTo(map);
+  state.roadsGroup = L.layerGroup().addTo(map);
+  state.hydroGroup = L.layerGroup().addTo(map);
 
-let terrenoDrawMode = null; // null | 'ao' | 'veg' | 'hydro'
-let tempDrawPoints = [];
-let tempDrawLayer = null;
-
-function initTerrenoMap() {
-  if (window.mapTerreno) return;
-  const bases = createBaseLayers();
-  window.mapTerreno = L.map('map-terreno', {
-    center: [-11.938, -76.695],
-    zoom: 13,
-    layers: [bases.defaultLayer]
+  map.on('mousemove', (e) => {
+    const { lat, lng } = e.latlng;
+    const u = latLngToUTM(lat, lng);
+    document.getElementById('terrainCoordsBar').textContent = `UTM: ${u.zone}${u.hemi} ${u.e}E ${u.n}N | WGS84: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    updateLiveInspector(lat, lng);
   });
 
-  L.control.layers(bases.baseMaps, bases.overlays, { position: 'topright' }).addTo(window.mapTerreno);
-  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(window.mapTerreno);
-
-  aoLayerGroup = L.layerGroup().addTo(window.mapTerreno);
-  vegLayerGroup = L.layerGroup().addTo(window.mapTerreno);
-  roadsLayerGroup = L.layerGroup().addTo(window.mapTerreno);
-  hydroLayerGroup = L.layerGroup().addTo(window.mapTerreno);
-  tempDrawLayer = L.layerGroup().addTo(window.mapTerreno);
-
-  window.mapTerreno.on('mousemove', (e) => {
-    const utm = latLngToUTM(e.latlng.lat, e.latlng.lng);
-    const hud = document.getElementById('hud-coords-terreno');
-    if (hud) hud.textContent = `UTM: ${utm.text} | WGS84: ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
-    updateInspectorHUD(e.latlng.lat, e.latlng.lng);
+  map.on('click', (e) => {
+    const { lat, lng } = e.latlng;
+    if (state.drawMode === 'ao') addAOVertex(lat, lng);
+    else if (state.drawMode === 'veg') addVegDraftPoint(lat, lng);
+    else if (state.drawMode === 'road') addRoadDraftPoint(lat, lng);
+    else if (state.drawMode === 'hydro') addHydroDraftPoint(lat, lng);
   });
 
-  window.mapTerreno.on('click', (e) => {
-    if (terrenoDrawMode === 'ao') {
-      addAoPoint(e.latlng.lat, e.latlng.lng);
-    } else if (terrenoDrawMode === 'veg' || terrenoDrawMode === 'hydro') {
-      tempDrawPoints.push([e.latlng.lat, e.latlng.lng]);
-      renderTempDraw();
-    }
-  });
+  state.terrainMap = map;
+  attachResizeObserver('terrainMap', () => state.terrainMap);
+  refreshMapSize(map);
 }
 
-function updateInspectorHUD(lat, lng) {
-  const sample = sampleDemAt(lat, lng);
-  const elElev = document.getElementById('insp-elev');
-  const elSlope = document.getElementById('insp-slope');
-  const elPie = document.getElementById('insp-pie');
-  const elRuedas = document.getElementById('insp-ruedas');
-  const elOrugas = document.getElementById('insp-orugas');
-  if (!sample) {
-    if (elElev) elElev.textContent = '-- msnm';
-    if (elSlope) elSlope.textContent = '-- % (--°)';
+function setTerrainDrawMode(mode) {
+  state.drawMode = (state.drawMode === mode) ? 'none' : mode;
+  const mapEl = document.getElementById('terrainMap');
+  const banner = document.getElementById('terrainBanner');
+  ['btnDrawAO', 'btnDrawVeg', 'btnDrawRoad', 'btnDrawHydro'].forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
+  if (state.drawMode === 'none') {
+    mapEl.classList.remove('cursor-crosshair');
+    banner.classList.add('hidden');
+  } else {
+    mapEl.classList.add('cursor-crosshair');
+    banner.classList.remove('hidden');
+    const mapBtn = { ao: 'btnDrawAO', veg: 'btnDrawVeg', road: 'btnDrawRoad', hydro: 'btnDrawHydro' };
+    const texts = {
+      ao: 'TRAZADO DE AO: Clic en el mapa para agregar vértices (P1, P2...)',
+      veg: 'VEGETACIÓN MANUAL: Clic para marcar vértices y pulsa "Finalizar"',
+      road: 'VÍA MANUAL: Clic a lo largo de la ruta y pulsa "Finalizar Vía"',
+      hydro: 'CAUCE MANUAL: Clic a lo largo del río/quebrada y pulsa "Finalizar Cauce"'
+    };
+    document.getElementById(mapBtn[state.drawMode])?.classList.add('tool-active');
+    banner.textContent = texts[state.drawMode];
+  }
+}
+
+function addAOVertex(lat, lng) { state.vertices.push({ lat, lng }); rebuildAO(); }
+
+function rebuildAO() {
+  if (!state.terrainMap) return;
+  state.aoMarkersGroup.clearLayers();
+  if (state.aoPolygon) { state.terrainMap.removeLayer(state.aoPolygon); state.aoPolygon = null; }
+
+  state.vertices.forEach((pt, idx) => {
+    const icon = L.divIcon({ className: '', html: `<div class="ao-vertex-icon">P${idx + 1}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+    const m = L.marker([pt.lat, pt.lng], { icon, draggable: true }).addTo(state.aoMarkersGroup);
+    m.on('dragend', (ev) => { const pos = ev.target.getLatLng(); state.vertices[idx] = { lat: pos.lat, lng: pos.lng }; rebuildAO(); });
+  });
+
+  if (state.vertices.length >= 3) {
+    state.aoPolygon = L.polygon(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2.5, dashArray: '6,5', fillColor: '#f59e0b', fillOpacity: 0.06 }).addTo(state.terrainMap);
+  }
+
+  document.getElementById('badgeAO').textContent = `${state.vertices.length} pts`;
+  const list = document.getElementById('aoVertexList');
+  if (!state.vertices.length) {
+    list.innerHTML = '<div class="text-center italic py-1 text-slate-500">Haz clic en el mapa o ingresa coordenadas</div>';
+    document.getElementById('aoAreaVal').textContent = '0.00 km²';
+    document.getElementById('aoPerimVal').textContent = '0.00 km';
     return;
   }
-  elElev.textContent = `${Math.round(sample.elev)} msnm`;
-  elSlope.textContent = `${sample.slopePct.toFixed(1)}% (${sample.slopeDeg.toFixed(1)}°)`;
-  const fmt = (c) => c === 'adecuado' ? 'ADEC' : (c === 'restrictivo' ? 'REST' : 'IMPED');
-  elPie.textContent = fmt(classifySlopeME1132(sample.slopePct, 'pie'));
-  elRuedas.textContent = fmt(classifySlopeME1132(sample.slopePct, 'ruedas'));
-  elOrugas.textContent = fmt(classifySlopeME1132(sample.slopePct, 'orugas'));
-}
+  list.innerHTML = state.vertices.map((pt, i) => {
+    const u = latLngToUTM(pt.lat, pt.lng);
+    return `<div class="flex items-center justify-between bg-obsidian-900 px-2 py-1 rounded">
+      <span><strong class="text-amber-400">P${i + 1}</strong> ${u.zone}${u.hemi} ${u.e}E ${u.n}N</span>
+      <button type="button" onclick="removeAOVertex(${i})" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer">✕</button>
+    </div>`;
+  }).join('');
 
-// --- MODO TRAZADO AO ---
-function toggleDrawAoMode() {
-  if (terrenoDrawMode === 'ao') {
-    setTerrenoDrawMode(null);
-  } else {
-    setTerrenoDrawMode('ao');
-    showToast('Haz clic en el mapa para agregar vértices del AO.');
+  let perim = 0;
+  for (let i = 0; i < state.vertices.length; i++) {
+    const a = state.vertices[i], b = state.vertices[(i + 1) % state.vertices.length];
+    if (state.vertices.length > 1) perim += haversineM(a.lat, a.lng, b.lat, b.lng);
   }
-}
-
-function setTerrenoDrawMode(mode) {
-  terrenoDrawMode = mode;
-  tempDrawPoints = [];
-  if (tempDrawLayer) tempDrawLayer.clearLayers();
-  document.getElementById('btn-draw-ao')?.classList.toggle('active-mode', mode === 'ao');
-  document.getElementById('btn-draw-veg')?.classList.toggle('active-mode', mode === 'veg');
-  document.getElementById('btn-draw-hydro')?.classList.toggle('active-mode', mode === 'hydro');
-}
-
-function addAoPoint(lat, lng) {
-  APP_STATE.aoPoints.push({ lat, lng });
-  renderAoPolygon();
-}
-
-function addAoPointManual() {
-  const mode = document.getElementById('coord-mode-select').value;
-  try {
-    let pt;
-    if (mode === 'utm') {
-      const zone = Number(document.getElementById('in-utm-zone').value);
-      const hemi = document.getElementById('in-utm-hemi').value;
-      const e = Number(document.getElementById('in-utm-e').value);
-      const n = Number(document.getElementById('in-utm-n').value);
-      if (!zone || !e || !n) return showToast('Completa Zona, Este y Norte.');
-      pt = utmToLatLng(zone, hemi, e, n);
-    } else {
-      const lat = Number(document.getElementById('in-lat').value);
-      const lng = Number(document.getElementById('in-lng').value);
-      if (isNaN(lat) || isNaN(lng)) return showToast('Ingresa Latitud y Longitud válidas.');
-      pt = { lat, lng };
-    }
-    addAoPoint(pt.lat, pt.lng);
-    window.mapTerreno.panTo([pt.lat, pt.lng]);
-  } catch (err) {
-    showToast('Error al convertir coordenadas.');
+  let areaKm2 = 0;
+  if (state.vertices.length >= 3) {
+    const utms = state.vertices.map(v => latLngToUTM(v.lat, v.lng));
+    let sum = 0;
+    for (let i = 0; i < utms.length; i++) { const j = (i + 1) % utms.length; sum += utms[i].e * utms[j].n - utms[j].e * utms[i].n; }
+    areaKm2 = Math.abs(sum / 2) / 1e6;
   }
+  document.getElementById('aoAreaVal').textContent = `${areaKm2.toFixed(2)} km²`;
+  document.getElementById('aoPerimVal').textContent = `${(perim / 1000).toFixed(2)} km`;
 }
+window.removeAOVertex = function(i) { state.vertices.splice(i, 1); rebuildAO(); };
 
-function switchCoordInputMode() {
-  const mode = document.getElementById('coord-mode-select').value;
-  document.getElementById('inputs-utm').style.display = mode === 'utm' ? 'block' : 'none';
-  document.getElementById('inputs-latlon').style.display = mode === 'latlon' ? 'block' : 'none';
-}
-
-function loadSampleAoChosica() {
-  // AO táctico en Chosica / Valle del Río Rímac (~18 km2, con cerros, río y carretera central)
-  APP_STATE.aoPoints = [
-    { lat: -11.918, lng: -76.725 },
-    { lat: -11.918, lng: -76.670 },
-    { lat: -11.955, lng: -76.670 },
-    { lat: -11.955, lng: -76.725 }
+function loadSampleAO() {
+  state.vertices = [
+    { lat: -11.926, lng: -76.716 }, { lat: -11.926, lng: -76.678 },
+    { lat: -11.960, lng: -76.678 }, { lat: -11.960, lng: -76.716 }
   ];
-  setTerrenoDrawMode(null);
-  renderAoPolygon();
-  window.mapTerreno.fitBounds(APP_STATE.aoPoints.map(p => [p.lat, p.lng]), { padding: [30, 30] });
-  showToast('AO de prueba cargado (Chosica / Río Rímac). Pulsa ANALIZAR RELIEVE.');
+  rebuildAO();
+  if (state.aoPolygon && state.terrainMap) state.terrainMap.fitBounds(state.aoPolygon.getBounds(), { padding: [30, 30] });
+  showToast('AO de prueba cargado en Chosica / Río Rímac.', 'success');
 }
 
-function clearAo() {
-  APP_STATE.aoPoints = [];
-  APP_STATE.aoAreaKm2 = 0;
-  APP_STATE.aoPerimeterKm = 0;
-  APP_STATE.dem.loaded = false;
-  if (reliefOverlay) { window.mapTerreno.removeLayer(reliefOverlay); reliefOverlay = null; }
-  renderAoPolygon();
-  updateDemStatsUI();
-  showToast('Área de Operaciones limpiada.');
-}
+function clearAO() { state.vertices = []; clearRelief(); rebuildAO(); showToast('AO limpiada.', 'info'); }
 
-function removeAoPoint(idx) {
-  APP_STATE.aoPoints.splice(idx, 1);
-  renderAoPolygon();
-}
+// --- RELIEVE DEM ---
+function lng2tile(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
+function lat2tile(lat, z) { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z)); }
+function tile2lng(x, z) { return x / Math.pow(2, z) * 360 - 180; }
+function tile2lat(y, z) { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); }
+function loadImageCORS(url) { return new Promise((res, rej) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => res(img); img.onerror = () => rej(new Error('Error DEM')); img.src = url; }); }
 
-function renderAoPolygon() {
-  if (!aoLayerGroup) return;
-  aoLayerGroup.clearLayers();
-  aoPolygonLayer = null;
-
-  const pts = APP_STATE.aoPoints;
-  const listEl = document.getElementById('ao-points-list');
-  if (listEl) {
-    if (pts.length === 0) {
-      listEl.innerHTML = '<div style="color:#64748b;text-align:center;padding:6px;">Sin vértices trazados</div>';
-    } else {
-      listEl.innerHTML = pts.map((p, i) => {
-        const utm = latLngToUTM(p.lat, p.lng);
-        return `<div class="list-item"><span><b>P${i+1}</b> ${utm.easting}E ${utm.northing}N</span><button class="btn sm red" onclick="removeAoPoint(${i})">✕</button></div>`;
-      }).join('');
-    }
-  }
-
-  pts.forEach((p, i) => {
-    const marker = L.marker([p.lat, p.lng], {
-      draggable: true,
-      icon: L.divIcon({
-        className: 'ao-vertex-icon',
-        html: `<div style="background:#f59e0b;color:#000;font-weight:800;font-size:10px;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">P${i+1}</div>`,
-        iconSize: [20, 20], iconAnchor: [10, 10]
-      })
-    }).addTo(aoLayerGroup);
-    marker.on('dragend', (ev) => {
-      const ll = ev.target.getLatLng();
-      APP_STATE.aoPoints[i] = { lat: ll.lat, lng: ll.lng };
-      renderAoPolygon();
-    });
-  });
-
-  if (pts.length >= 3) {
-    const latlngs = pts.map(p => [p.lat, p.lng]);
-    aoPolygonLayer = L.polygon(latlngs, {
-      color: '#f59e0b', weight: 2.5, dashArray: '6,4', fillOpacity: 0.04
-    }).addTo(aoLayerGroup);
-
-    const turfCoords = [...pts.map(p => [p.lng, p.lat]), [pts[0].lng, pts[0].lat]];
-    const poly = turf.polygon([turfCoords]);
-    APP_STATE.aoAreaKm2 = turf.area(poly) / 1e6;
-    APP_STATE.aoPerimeterKm = turf.length(turf.polygonToLine(poly), { units: 'kilometers' });
-
-    const center = turf.centroid(poly).geometry.coordinates;
-    APP_STATE.ccmm.lng = center[0];
-    APP_STATE.ccmm.lat = center[1];
-  } else {
-    APP_STATE.aoAreaKm2 = 0;
-    APP_STATE.aoPerimeterKm = 0;
-  }
-
-  const elArea = document.getElementById('ao-area-val');
-  const elPerim = document.getElementById('ao-perim-val');
-  if (elArea) elArea.textContent = `${APP_STATE.aoAreaKm2.toFixed(2)} km²`;
-  if (elPerim) elPerim.textContent = `${APP_STATE.aoPerimeterKm.toFixed(2)} km`;
-}
-
-// --- MOTOR DE RELIEVE DEM (AWS TERRARIUM) ---
-function lng2tile(lon, zoom) { return Math.floor((lon + 180) / 360 * Math.pow(2, zoom)); }
-function lat2tile(lat, zoom) { return Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, zoom)); }
-function tile2lng(x, z) { return (x / Math.pow(2, z) * 360 - 180); }
-function tile2lat(y, z) { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return (180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)))); }
-
-async function analyzeTerrainRelief() {
-  if (APP_STATE.aoPoints.length < 3) return showToast('Traza al menos 3 puntos para definir el AO.');
-  const btn = document.getElementById('btn-analyze-dem');
-  if (btn) { btn.disabled = true; btn.textContent = 'Descargando DEM...'; }
-
+async function analyzeDEM() {
+  if (state.vertices.length < 3) return showToast('Traza al menos 3 vértices del AO primero.', 'warn');
+  const btn = document.getElementById('btnAnalyzeDEM');
+  btn.textContent = 'Procesando DEM (AWS Terrarium)...';
   try {
-    const lats = APP_STATE.aoPoints.map(p => p.lat);
-    const lngs = APP_STATE.aoPoints.map(p => p.lng);
-    const north = Math.max(...lats), south = Math.min(...lats);
-    const east = Math.max(...lngs), west = Math.min(...lngs);
+    const b = state.aoPolygon.getBounds();
+    const z = 12;
+    const xMin = lng2tile(b.getWest(), z), xMax = lng2tile(b.getEast(), z);
+    const yMin = lat2tile(b.getNorth(), z), yMax = lat2tile(b.getSouth(), z);
+    const tilesX = xMax - xMin + 1, tilesY = yMax - yMin + 1;
+    if (tilesX * tilesY > 16) throw new Error('AO muy extenso para análisis rápido. Reduce el área.');
 
-    // Elegir zoom DEM óptimo para velocidad (< 12 tiles)
-    let z = 12;
-    if (APP_STATE.aoAreaKm2 > 80) z = 11;
-    if (APP_STATE.aoAreaKm2 > 300) z = 10;
-    if (APP_STATE.aoAreaKm2 < 8) z = 13;
+    const W = tilesX * 256, H = tilesY * 256;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const ctx = off.getContext('2d', { willReadFrequently: true });
 
-    const xMin = lng2tile(west, z), xMax = lng2tile(east, z);
-    const yMin = lat2tile(north, z), yMax = lat2tile(south, z);
-    const cols = xMax - xMin + 1;
-    const rows = yMax - yMin + 1;
-
-    const tileCanvas = document.createElement('canvas');
-    tileCanvas.width = cols * 256;
-    tileCanvas.height = rows * 256;
-    const tCtx = tileCanvas.getContext('2d', { willReadFrequently: true });
-
-    const promises = [];
-    for (let x = xMin; x <= xMax; x++) {
-      for (let y = yMin; y <= yMax; y++) {
-        const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-        promises.push(new Promise((resolve) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            tCtx.drawImage(img, (x - xMin) * 256, (y - yMin) * 256);
-            resolve();
-          };
-          img.onerror = () => resolve();
-          img.src = url;
-        }));
+    const jobs = [];
+    for (let tx = xMin; tx <= xMax; tx++) {
+      for (let ty = yMin; ty <= yMax; ty++) {
+        jobs.push(loadImageCORS(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${tx}/${ty}.png`).then(img => ctx.drawImage(img, (tx - xMin) * 256, (ty - yMin) * 256)));
       }
     }
-    await Promise.all(promises);
+    await Promise.all(jobs);
 
-    const tileNorth = tile2lat(yMin, z), tileSouth = tile2lat(yMax + 1, z);
-    const tileWest = tile2lng(xMin, z), tileEast = tile2lng(xMax + 1, z);
+    const imgData = ctx.getImageData(0, 0, W, H).data;
+    const elev = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) elev[i] = (imgData[i * 4] * 256 + imgData[i * 4 + 1] + imgData[i * 4 + 2] / 256) - 32768;
 
-    // Muestrear grilla de cálculo (máx 260x260 para fluidez total)
-    const gridW = Math.min(260, Math.max(120, Math.round(cols * 90)));
-    const gridH = Math.min(260, Math.max(120, Math.round(rows * 90)));
-    const elevations = new Float32Array(gridW * gridH);
-    const slopesPct = new Float32Array(gridW * gridH);
-    const slopesDeg = new Float32Array(gridW * gridH);
+    const north = tile2lat(yMin, z), south = tile2lat(yMax + 1, z);
+    const west = tile2lng(xMin, z), east = tile2lng(xMax + 1, z);
+    const midLat = (north + south) / 2;
+    const cellX = haversineM(midLat, west, midLat, east) / W;
+    const cellY = haversineM(north, west, south, west) / H;
 
-    const imgData = tCtx.getImageData(0, 0, tileCanvas.width, tileCanvas.height).data;
-    const tw = tileCanvas.width, th = tileCanvas.height;
-
-    let minE = Infinity, maxE = -Infinity;
-    for (let r = 0; r < gridH; r++) {
-      const lat = north - (r / (gridH - 1)) * (north - south);
-      const py = Math.min(th - 1, Math.max(0, Math.floor(((tileNorth - lat) / (tileNorth - tileSouth)) * th)));
-      for (let c = 0; c < gridW; c++) {
-        const lng = west + (c / (gridW - 1)) * (east - west);
-        const px = Math.min(tw - 1, Math.max(0, Math.floor(((lng - tileWest) / (tileEast - tileWest)) * tw)));
-        const idx4 = (py * tw + px) * 4;
-        const R = imgData[idx4], G = imgData[idx4 + 1], B = imgData[idx4 + 2];
-        const elev = (R * 256 + G + B / 256) - 32768;
-        elevations[r * gridW + c] = elev;
-        if (pointInPolygon(lat, lng, APP_STATE.aoPoints)) {
-          if (elev < minE) minE = elev;
-          if (elev > maxE) maxE = elev;
-        }
+    const slope = new Float32Array(W * H);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const a = elev[(y - 1) * W + (x - 1)], b0 = elev[(y - 1) * W + x], c = elev[(y - 1) * W + (x + 1)];
+        const d = elev[y * W + (x - 1)], f = elev[y * W + (x + 1)];
+        const g = elev[(y + 1) * W + (x - 1)], h = elev[(y + 1) * W + x], k = elev[(y + 1) * W + (x + 1)];
+        const dzdx = ((c + 2 * f + k) - (a + 2 * d + g)) / (8 * cellX);
+        const dzdy = ((g + 2 * h + k) - (a + 2 * b0 + c)) / (8 * cellY);
+        slope[y * W + x] = Math.sqrt(dzdx * dzdx + dzdy * dzdy) * 100;
       }
     }
 
-    // Cálculo de pendiente (Algoritmo de Horn)
-    const midLatRad = ((north + south) / 2) * Math.PI / 180;
-    const dx = ((east - west) * 111320 * Math.cos(midLatRad)) / (gridW - 1);
-    const dy = ((north - south) * 110540) / (gridH - 1);
-
-    let sumSlope = 0, cntSlope = 0, maxS = 0;
-    for (let r = 1; r < gridH - 1; r++) {
-      const lat = north - (r / (gridH - 1)) * (north - south);
-      for (let c = 1; c < gridW - 1; c++) {
-        const lng = west + (c / (gridW - 1)) * (east - west);
-        const z1 = elevations[(r-1)*gridW + (c-1)], z2 = elevations[(r-1)*gridW + c], z3 = elevations[(r-1)*gridW + (c+1)];
-        const z4 = elevations[r*gridW + (c-1)],     z6 = elevations[r*gridW + (c+1)];
-        const z7 = elevations[(r+1)*gridW + (c-1)], z8 = elevations[(r+1)*gridW + c], z9 = elevations[(r+1)*gridW + (c+1)];
-        const dzdx = ((z3 + 2*z6 + z9) - (z1 + 2*z4 + z7)) / (8 * dx);
-        const dzdy = ((z7 + 2*z8 + z9) - (z1 + 2*z2 + z3)) / (8 * dy);
-        const riseRun = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
-        const pct = riseRun * 100;
-        const deg = Math.atan(riseRun) * 180 / Math.PI;
-        slopesPct[r * gridW + c] = pct;
-        slopesDeg[r * gridW + c] = deg;
-        if (pointInPolygon(lat, lng, APP_STATE.aoPoints)) {
-          sumSlope += pct; cntSlope++;
-          if (pct > maxS) maxS = pct;
-        }
-      }
-    }
-
-    APP_STATE.dem.loaded = true;
-    APP_STATE.dem.bounds = { north, south, east, west };
-    APP_STATE.dem.width = gridW;
-    APP_STATE.dem.height = gridH;
-    APP_STATE.dem.elevations = elevations;
-    APP_STATE.dem.slopesPct = slopesPct;
-    APP_STATE.dem.slopesDeg = slopesDeg;
-    APP_STATE.dem.minElev = isFinite(minE) ? minE : 0;
-    APP_STATE.dem.maxElev = isFinite(maxE) ? maxE : 0;
-    APP_STATE.dem.avgSlope = cntSlope > 0 ? sumSlope / cntSlope : 0;
-    APP_STATE.dem.maxSlope = maxS;
-
+    state.dem = { width: W, height: H, bounds: { north, south, west, east }, elev, slope, cellAreaKm2: (cellX * cellY) / 1e6 };
     renderReliefOverlay();
-    showToast('Análisis de Relieve DEM completado.');
+    document.getElementById('badgeRelieve').textContent = 'DEM Activo';
+    document.getElementById('liveInspector').classList.remove('hidden');
+    showToast('Análisis de Relieve DEM completado.', 'success');
   } catch (err) {
-    console.error(err);
-    showToast('Error al procesar DEM. Verifica tu conexión.');
+    showToast('Error DEM: ' + err.message, 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'ANALIZAR RELIEVE (DEM)'; }
+    btn.textContent = 'Analizar Relieve (DEM)';
   }
-}
-
-function buildReliefCanvasDataUrl() {
-  const d = APP_STATE.dem;
-  if (!d.loaded) return null;
-  const { width, height, bounds, slopesPct, force, filters, style } = d;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(width, height);
-  const data = img.data;
-
-  let cAdec = 0, cRest = 0, cImped = 0, total = 0;
-  for (let r = 0; r < height; r++) {
-    const lat = bounds.north - (r / (height - 1)) * (bounds.north - bounds.south);
-    for (let c = 0; c < width; c++) {
-      const lng = bounds.west + (c / (width - 1)) * (bounds.east - bounds.west);
-      if (!pointInPolygon(lat, lng, APP_STATE.aoPoints)) continue;
-
-      const pct = slopesPct[r * width + c];
-      const cls = classifySlopeME1132(pct, force);
-      total++;
-      if (cls === 'adecuado') cAdec++;
-      else if (cls === 'restrictivo') cRest++;
-      else cImped++;
-
-      if (!filters[cls]) continue;
-
-      const idx = (r * width + c) * 4;
-      if (cls === 'adecuado') {
-        data[idx] = 34; data[idx+1] = 197; data[idx+2] = 94; data[idx+3] = style === 'achurado' ? 45 : 95;
-      } else if (cls === 'restrictivo') {
-        const hatch = (style === 'achurado') ? ((r + c) % 5 === 0) : true;
-        data[idx] = 245; data[idx+1] = 158; data[idx+2] = 11; data[idx+3] = hatch ? 205 : 55;
-      } else {
-        const cross = (style === 'achurado') ? (((r + c) % 5 === 0) || ((r - c + 500) % 5 === 0)) : true;
-        data[idx] = 239; data[idx+1] = 68; data[idx+2] = 68; data[idx+3] = cross ? 225 : 70;
-      }
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  d.stats = { adecuado: cAdec, restrictivo: cRest, impeditivo: cImped, totalPx: total };
-  return canvas.toDataURL('image/png');
 }
 
 function renderReliefOverlay() {
-  if (!APP_STATE.dem.loaded) return;
-  const dataUrl = buildReliefCanvasDataUrl();
-  const b = APP_STATE.dem.bounds;
-  if (reliefOverlay) window.mapTerreno.removeLayer(reliefOverlay);
-  reliefOverlay = L.imageOverlay(dataUrl, [[b.south, b.west], [b.north, b.east]], {
-    opacity: APP_STATE.dem.opacity
-  }).addTo(window.mapTerreno);
-  updateDemStatsUI();
-}
+  if (!state.dem || !state.terrainMap) return;
+  const { width: W, height: H, bounds, elev, slope, cellAreaKm2 } = state.dem;
+  const th = FORCE_THRESHOLDS[state.force];
+  const showA = document.getElementById('chkAdec').checked;
+  const showR = document.getElementById('chkRestr').checked;
+  const showI = document.getElementById('chkImped').checked;
+  const style = document.getElementById('selReliefStyle').value;
 
-function updateDemStatsUI() {
-  const d = APP_STATE.dem;
-  const elCota = document.getElementById('stat-cota');
-  const elPend = document.getElementById('stat-pend');
-  if (!d.loaded || d.stats.totalPx === 0) {
-    if (elCota) elCota.textContent = '-- / -- m';
-    if (elPend) elPend.textContent = '-- / -- %';
-    return;
-  }
-  elCota.textContent = `${Math.round(d.minElev)} / ${Math.round(d.maxElev)} m`;
-  elPend.textContent = `${d.avgSlope.toFixed(1)}% / ${d.maxSlope.toFixed(1)}%`;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const out = ctx.createImageData(W, H);
+  const d = out.data;
 
-  const pA = (d.stats.adecuado / d.stats.totalPx) * 100;
-  const pR = (d.stats.restrictivo / d.stats.totalPx) * 100;
-  const pI = (d.stats.impeditivo / d.stats.totalPx) * 100;
+  let minE = Infinity, maxE = -Infinity, sumS = 0, maxS = 0, cA = 0, cR = 0, cI = 0, total = 0;
 
-  document.getElementById('stat-adec-txt').textContent = `${pA.toFixed(1)}% (${(APP_STATE.aoAreaKm2*pA/100).toFixed(2)} km²)`;
-  document.getElementById('stat-rest-txt').textContent = `${pR.toFixed(1)}% (${(APP_STATE.aoAreaKm2*pR/100).toFixed(2)} km²)`;
-  document.getElementById('stat-imped-txt').textContent = `${pI.toFixed(1)}% (${(APP_STATE.aoAreaKm2*pI/100).toFixed(2)} km²)`;
-  document.getElementById('bar-adec').style.width = `${pA}%`;
-  document.getElementById('bar-rest').style.width = `${pR}%`;
-  document.getElementById('bar-imped').style.width = `${pI}%`;
-}
+  for (let y = 0; y < H; y++) {
+    const lat = bounds.north - (y / H) * (bounds.north - bounds.south);
+    for (let x = 0; x < W; x++) {
+      const lng = bounds.west + (x / W) * (bounds.east - bounds.west);
+      if (!pointInPolygon(lat, lng, state.vertices)) continue;
+      const idx = y * W + x, e = elev[idx], s = slope[idx];
+      if (e < minE) minE = e; if (e > maxE) maxE = e;
+      sumS += s; if (s > maxS) maxS = s; total++;
 
-function setForceType(force) {
-  APP_STATE.dem.force = force;
-  ['pie', 'ruedas', 'orugas'].forEach(f => {
-    document.getElementById(`btn-force-${f}`)?.classList.toggle('active-mode', f === force);
-  });
-  renderReliefOverlay();
-}
+      let cls = s >= th.imped ? 2 : (s >= th.restr ? 1 : 0);
+      if (cls === 2) cI++; else if (cls === 1) cR++; else cA++;
 
-function updateReliefFilters() {
-  APP_STATE.dem.filters.adecuado = document.getElementById('chk-adec').checked;
-  APP_STATE.dem.filters.restrictivo = document.getElementById('chk-rest').checked;
-  APP_STATE.dem.filters.impeditivo = document.getElementById('chk-imped').checked;
-  APP_STATE.dem.style = document.getElementById('sel-relief-style').value;
-  APP_STATE.dem.opacity = Number(document.getElementById('rng-relief-opacity').value) / 100;
-  document.getElementById('lbl-relief-opacity').textContent = `${Math.round(APP_STATE.dem.opacity * 100)}%`;
-  renderReliefOverlay();
-}
-
-// --- VEGETACIÓN MANUAL ---
-function startDrawVegetation() {
-  if (terrenoDrawMode === 'veg') {
-    finishTempDraw();
-  } else {
-    setTerrenoDrawMode('veg');
-    showToast('Haz clic en el mapa para trazar el polígono de vegetación y luego pulsa "Cerrar Polígono".');
-  }
-}
-
-function renderTempDraw() {
-  tempDrawLayer.clearLayers();
-  if (tempDrawPoints.length === 0) return;
-  const color = terrenoDrawMode === 'veg' ? '#22c55e' : '#38bdf8';
-  L.polyline(tempDrawPoints, { color, weight: 3, dashArray: '4,4' }).addTo(tempDrawLayer);
-  tempDrawPoints.forEach(pt => L.circleMarker(pt, { radius: 4, color: '#fff', fillColor: color, fillOpacity: 1 }).addTo(tempDrawLayer));
-}
-
-function finishTempDraw() {
-  if (terrenoDrawMode === 'veg') {
-    if (tempDrawPoints.length < 3) { setTerrenoDrawMode(null); return showToast('Se necesitan al menos 3 puntos para un polígono de vegetación.'); }
-    const type = document.getElementById('sel-veg-type').value;
-    APP_STATE.vegPolygons.push({
-      id: Date.now(),
-      type,
-      name: `Vegetación ${APP_STATE.vegPolygons.length + 1} (${type === 'impeditivo' ? 'Impeditivo' : 'Restrictivo'})`,
-      latlngs: [...tempDrawPoints]
-    });
-    renderVegLayer();
-    showToast('Polígono de vegetación guardado.');
-  } else if (terrenoDrawMode === 'hydro') {
-    if (tempDrawPoints.length < 2) { setTerrenoDrawMode(null); return showToast('Se necesitan al menos 2 puntos para un cauce manual.'); }
-    APP_STATE.hydroFeatures.push({
-      id: Date.now(),
-      name: `Cauce Manual ${APP_STATE.hydroFeatures.length + 1}`,
-      type: 'manual',
-      isPoly: false,
-      latlngs: [...tempDrawPoints]
-    });
-    renderHydroLayer();
-    showToast('Cauce hidrográfico manual guardado.');
-  }
-  setTerrenoDrawMode(null);
-}
-
-function renderVegLayer() {
-  if (!vegLayerGroup) return;
-  vegLayerGroup.clearLayers();
-  const listEl = document.getElementById('veg-list');
-  if (listEl) {
-    listEl.innerHTML = APP_STATE.vegPolygons.length === 0
-      ? '<div style="color:#64748b;text-align:center;padding:4px;">Sin polígonos manuales</div>'
-      : APP_STATE.vegPolygons.map((v, i) => `<div class="list-item"><span>${v.name}</span><button class="btn sm red" onclick="deleteVeg(${i})">✕</button></div>`).join('');
-  }
-  APP_STATE.vegPolygons.forEach(v => {
-    const color = v.type === 'impeditivo' ? '#15803d' : '#4ade80';
-    L.polygon(v.latlngs, {
-      color, weight: 2, fillColor: color, fillOpacity: v.type === 'impeditivo' ? 0.48 : 0.28,
-      dashArray: v.type === 'impeditivo' ? '' : '5,4'
-    }).bindPopup(`<b>${v.name}</b><br>ME 1-132: Cubierta aérea y obstáculo de movilidad.`).addTo(vegLayerGroup);
-  });
-}
-
-function deleteVeg(i) { APP_STATE.vegPolygons.splice(i, 1); renderVegLayer(); }
-function clearVeg() { APP_STATE.vegPolygons = []; renderVegLayer(); showToast('Vegetación limpiada.'); }
-
-// --- SISTEMA DE TRANSPORTES (OSM) ---
-async function loadRoadsOSM() {
-  if (APP_STATE.aoPoints.length < 3) return showToast('Define primero el AO.');
-  const btn = document.getElementById('btn-load-roads');
-  btn.disabled = true; btn.textContent = 'Buscando vías...';
-  try {
-    const lats = APP_STATE.aoPoints.map(p => p.lat), lngs = APP_STATE.aoPoints.map(p => p.lng);
-    const bbox = `${Math.min(...lats)},${Math.min(...lngs)},${Math.max(...lats)},${Math.max(...lngs)}`;
-    const q = `[out:json][timeout:18];(way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|track|residential"](${bbox}););out geom;`;
-    const data = await fetchOverpassWithMirrors(q);
-    APP_STATE.roadsFeatures = (data.elements || []).filter(el => el.geometry && el.geometry.length > 1).map(el => ({
-      id: el.id,
-      name: (el.tags && el.tags.name) ? el.tags.name : `Vía (${el.tags?.highway || 'camino'})`,
-      highway: el.tags?.highway || 'road',
-      latlngs: el.geometry.map(g => [g.lat, g.lon])
-    }));
-    renderRoadsLayer();
-    showToast(`Se cargaron ${APP_STATE.roadsFeatures.length} tramos viales.`);
-  } catch (err) {
-    showToast(err.message);
-  } finally {
-    btn.disabled = false; btn.textContent = 'Cargar Carreteras y Caminos (OSM)';
-  }
-}
-
-function renderRoadsLayer() {
-  if (!roadsLayerGroup) return;
-  roadsLayerGroup.clearLayers();
-  const countEl = document.getElementById('roads-count');
-  if (countEl) countEl.textContent = `${APP_STATE.roadsFeatures.length} vías detectadas`;
-  APP_STATE.roadsFeatures.forEach(r => {
-    const isMain = ['motorway', 'trunk', 'primary', 'secondary'].includes(r.highway);
-    L.polyline(r.latlngs, {
-      color: isMain ? '#f97316' : '#fbbf24',
-      weight: isMain ? 3.5 : 2,
-      opacity: 0.9
-    }).bindPopup(`<b>${r.name}</b><br>Tipo: ${r.highway}`).addTo(roadsLayerGroup);
-  });
-}
-
-function clearRoads() { APP_STATE.roadsFeatures = []; renderRoadsLayer(); }
-
-// --- HIDROGRAFÍA (OSM + MANUAL) ---
-async function loadHydroOSM() {
-  if (APP_STATE.aoPoints.length < 3) return showToast('Define primero el AO.');
-  const btn = document.getElementById('btn-load-hydro');
-  btn.disabled = true; btn.textContent = 'Buscando ríos...';
-  try {
-    const lats = APP_STATE.aoPoints.map(p => p.lat), lngs = APP_STATE.aoPoints.map(p => p.lng);
-    const bbox = `${Math.min(...lats)},${Math.min(...lngs)},${Math.max(...lats)},${Math.max(...lngs)}`;
-    const q = `[out:json][timeout:18];(way["waterway"~"river|stream|canal"](${bbox});way["natural"="water"](${bbox}););out geom;`;
-    const data = await fetchOverpassWithMirrors(q);
-    const manualOnly = APP_STATE.hydroFeatures.filter(h => h.type === 'manual');
-    const osmHydro = (data.elements || []).filter(el => el.geometry && el.geometry.length > 1).map(el => ({
-      id: el.id,
-      name: (el.tags && el.tags.name) ? el.tags.name : (el.tags?.natural === 'water' ? 'Laguna / Cuerpo de agua' : 'Río / Quebrada'),
-      type: 'osm',
-      isPoly: el.tags?.natural === 'water',
-      latlngs: el.geometry.map(g => [g.lat, g.lon])
-    }));
-    APP_STATE.hydroFeatures = [...manualOnly, ...osmHydro];
-    renderHydroLayer();
-    showToast(`Se cargaron ${osmHydro.length} elementos hidrográficos.`);
-  } catch (err) {
-    showToast(err.message);
-  } finally {
-    btn.disabled = false; btn.textContent = 'Cargar Ríos y Lagos (OSM)';
-  }
-}
-
-function startDrawHydroManual() {
-  if (terrenoDrawMode === 'hydro') {
-    finishTempDraw();
-  } else {
-    setTerrenoDrawMode('hydro');
-    showToast('Haz clic en el mapa para trazar el cauce celeste y pulsa "Guardar Cauce".');
-  }
-}
-
-function renderHydroLayer() {
-  if (!hydroLayerGroup) return;
-  hydroLayerGroup.clearLayers();
-  const countEl = document.getElementById('hydro-count');
-  if (countEl) countEl.textContent = `${APP_STATE.hydroFeatures.length} cursos/cuerpos de agua`;
-  APP_STATE.hydroFeatures.forEach(h => {
-    if (h.isPoly) {
-      L.polygon(h.latlngs, { color: '#0ea5e9', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.45 })
-        .bindPopup(`<b>${h.name}</b>`).addTo(hydroLayerGroup);
-    } else {
-      L.polyline(h.latlngs, { color: '#38bdf8', weight: 3.5, opacity: 0.95 })
-        .bindPopup(`<b>${h.name}</b>`).addTo(hydroLayerGroup);
+      const p = idx * 4;
+      if (cls === 0 && showA) {
+        d[p] = 16; d[p + 1] = 185; d[p + 2] = 129; d[p + 3] = style === 'solid' ? 120 : 40;
+      } else if (cls === 1 && showR) {
+        const hatch = ((x + y) % 6 < 2);
+        if (style === 'solid' || hatch) { d[p] = 245; d[p + 1] = 158; d[p + 2] = 11; d[p + 3] = style === 'solid' ? 165 : 215; }
+      } else if (cls === 2 && showI) {
+        const cross = ((x + y) % 6 < 2) || (((x - y) % 6 + 6) % 6 < 2);
+        if (style === 'solid' || cross) { d[p] = 239; d[p + 1] = 68; d[p + 2] = 68; d[p + 3] = style === 'solid' ? 185 : 230; }
+      }
     }
-  });
+  }
+  ctx.putImageData(out, 0, 0);
+  state.reliefDataUrl = c.toDataURL('image/png');
+
+  if (state.reliefOverlay) state.terrainMap.removeLayer(state.reliefOverlay);
+  state.reliefOverlay = L.imageOverlay(state.reliefDataUrl, [[bounds.south, bounds.west], [bounds.north, bounds.east]], { opacity: Number(document.getElementById('rngOpacity').value) / 100 }).addTo(state.terrainMap);
+
+  if (total > 0) {
+    const pA = (cA / total * 100).toFixed(1), pR = (cR / total * 100).toFixed(1), pI = (cI / total * 100).toFixed(1);
+    const kA = (cA * cellAreaKm2).toFixed(2), kR = (cR * cellAreaKm2).toFixed(2), kI = (cI * cellAreaKm2).toFixed(2);
+    state.reliefStats = { minE: Math.round(minE), maxE: Math.round(maxE), avgS: (sumS / total).toFixed(1), maxS: maxS.toFixed(1), pA, pR, pI, kA, kR, kI };
+    document.getElementById('statsSection').classList.remove('hidden');
+    document.getElementById('statElev').textContent = `${state.reliefStats.minE} / ${state.reliefStats.maxE} m`;
+    document.getElementById('statSlope').textContent = `${state.reliefStats.avgS}% / ${state.reliefStats.maxS}%`;
+    document.getElementById('statAdec').textContent = `${pA}% (${kA} km²)`;
+    document.getElementById('statRestr').textContent = `${pR}% (${kR} km²)`;
+    document.getElementById('statImped').textContent = `${pI}% (${kI} km²)`;
+  }
 }
 
-function clearHydro() { APP_STATE.hydroFeatures = []; renderHydroLayer(); }
+function sampleDEMAt(lat, lng) {
+  if (!state.dem) return null;
+  const { width: W, height: H, bounds, elev, slope } = state.dem;
+  if (lat > bounds.north || lat < bounds.south || lng < bounds.west || lng > bounds.east) return null;
+  const x = Math.min(W - 1, Math.max(0, Math.floor((lng - bounds.west) / (bounds.east - bounds.west) * W)));
+  const y = Math.min(H - 1, Math.max(0, Math.floor((bounds.north - lat) / (bounds.north - bounds.south) * H)));
+  return { elev: elev[y * W + x], slope: slope[y * W + x] };
+}
+
+function updateLiveInspector(lat, lng) {
+  const s = sampleDEMAt(lat, lng); if (!s) return;
+  const th = FORCE_THRESHOLDS[state.force];
+  let cls = 'Adecuado', col = 'text-emerald-400';
+  if (s.slope >= th.imped) { cls = 'Impeditivo'; col = 'text-rose-400'; }
+  else if (s.slope >= th.restr) { cls = 'Restrictivo'; col = 'text-amber-400'; }
+  document.getElementById('inspElev').textContent = `Cota: ${Math.round(s.elev)} m`;
+  document.getElementById('inspSlope').textContent = `Pendiente: ${s.slope.toFixed(1)}%`;
+  const el = document.getElementById('inspClass'); el.textContent = `Clase (${th.label}): ${cls}`; el.className = `font-bold ${col}`;
+}
+
+function clearRelief() {
+  if (state.reliefOverlay && state.terrainMap) state.terrainMap.removeLayer(state.reliefOverlay);
+  state.reliefOverlay = null; state.reliefDataUrl = null; state.dem = null; state.reliefStats = null;
+  document.getElementById('statsSection').classList.add('hidden');
+  document.getElementById('liveInspector').classList.add('hidden');
+  document.getElementById('badgeRelieve').textContent = 'Sin DEM';
+}
+
+// --- VEGETACIÓN, VÍAS, HIDROGRAFÍA ---
+function addVegDraftPoint(lat, lng) {
+  state.vegDraft.push({ lat, lng });
+  if (state.vegDraftLayer) state.terrainMap.removeLayer(state.vegDraftLayer);
+  state.vegDraftLayer = L.polyline(state.vegDraft.map(p => [p.lat, p.lng]), { color: '#a3e635', dashArray: '4,4' }).addTo(state.terrainMap);
+}
+function finishVegPoly() {
+  if (state.vegDraft.length < 3) return showToast('Marca al menos 3 puntos.', 'warn');
+  state.vegPolys.push({ type: document.getElementById('selVegType').value, coords: [...state.vegDraft] });
+  state.vegDraft = []; if (state.vegDraftLayer) { state.terrainMap.removeLayer(state.vegDraftLayer); state.vegDraftLayer = null; }
+  renderVegLayers(); setTerrainDrawMode('none'); showToast('Vegetación agregada.', 'success');
+}
+function renderVegLayers() {
+  state.vegGroup.clearLayers();
+  state.vegPolys.forEach(v => {
+    const col = v.type === 'impeditivo' ? '#15803d' : '#84cc16';
+    L.polygon(v.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: col, fillOpacity: 0.35 }).bindTooltip(`Vegetación ${v.type.toUpperCase()}`).addTo(state.vegGroup);
+  });
+  document.getElementById('badgeVeg').textContent = `${state.vegPolys.length} zonas`;
+}
+function clearVeg() { state.vegPolys = []; state.vegDraft = []; if (state.vegDraftLayer) { state.terrainMap.removeLayer(state.vegDraftLayer); state.vegDraftLayer = null; } renderVegLayers(); }
+
+async function loadRoadsOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadRoads'); btn.textContent = 'Descargando vías...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const q = `[out:json][timeout:15];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|track)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
+    const data = await fetchOverpass(q);
+    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
+    state.roadsData = state.roadsData.filter(r => r.manual);
+    (data.elements || []).forEach(el => {
+      if (el.type === 'way' && el.nodes) {
+        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
+        if (coords.length >= 2) {
+          const hw = el.tags?.highway || 'track';
+          const cat = ['motorway', 'trunk', 'primary'].includes(hw) ? 'primary' : (['secondary', 'tertiary'].includes(hw) ? 'secondary' : 'track');
+          state.roadsData.push({ name: el.tags?.name || `Vía (${hw})`, category: cat, manual: false, coords });
+        }
+      }
+    });
+    renderRoadsLayers(); showToast(`${state.roadsData.length} tramos viales cargados.`, 'success');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Cargar Vías Tácticas (OSM Ligero)'; }
+}
+function addRoadDraftPoint(lat, lng) {
+  state.roadDraft.push({ lat, lng });
+  if (state.roadDraftLayer) state.terrainMap.removeLayer(state.roadDraftLayer);
+  state.roadDraftLayer = L.polyline(state.roadDraft.map(p => [p.lat, p.lng]), { color: '#f59e0b', weight: 3, dashArray: '5,5' }).addTo(state.terrainMap);
+}
+function finishRoadManual() {
+  if (state.roadDraft.length < 2) return showToast('Marca al menos 2 puntos.', 'warn');
+  state.roadsData.push({ name: `Vía Manual ${state.roadsData.length + 1}`, category: 'primary', manual: true, coords: [...state.roadDraft] });
+  state.roadDraft = []; if (state.roadDraftLayer) { state.terrainMap.removeLayer(state.roadDraftLayer); state.roadDraftLayer = null; }
+  renderRoadsLayers(); setTerrainDrawMode('none'); showToast('Vía manual guardada.', 'success');
+}
+function renderRoadsLayers() {
+  state.roadsGroup.clearLayers();
+  if (document.getElementById('chkShowRoads').checked) {
+    state.roadsData.forEach(r => {
+      const style = r.category === 'primary' ? { color: '#f59e0b', weight: 3.5 } : (r.category === 'secondary' ? { color: '#fbbf24', weight: 2.5 } : { color: '#fde68a', weight: 1.8, dashArray: '4,4' });
+      L.polyline(r.coords.map(p => [p.lat, p.lng]), style).bindTooltip(r.name).addTo(state.roadsGroup);
+    });
+  }
+  document.getElementById('badgeRoads').textContent = `${state.roadsData.length} tramos`;
+}
+function clearRoads() { state.roadsData = []; state.roadDraft = []; if (state.roadDraftLayer) { state.terrainMap.removeLayer(state.roadDraftLayer); state.roadDraftLayer = null; } renderRoadsLayers(); }
+
+async function loadHydroOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadHydro'); btn.textContent = 'Descargando ríos...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const q = `[out:json][timeout:15];(way["waterway"~"^(river|stream|canal)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});way["natural"="water"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
+    const data = await fetchOverpass(q);
+    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
+    state.hydroData = state.hydroData.filter(h => h.manual);
+    (data.elements || []).forEach(el => {
+      if (el.type === 'way' && el.nodes) {
+        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
+        if (coords.length >= 2) {
+          const kind = el.tags?.natural === 'water' ? 'lake' : 'river';
+          state.hydroData.push({ name: el.tags?.name || (kind === 'lake' ? 'Laguna' : 'Río/Quebrada'), kind, manual: false, coords });
+        }
+      }
+    });
+    renderHydroLayers(); showToast(`${state.hydroData.length} elementos hidrográficos cargados.`, 'success');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Cargar Ríos y Lagos (OSM)'; }
+}
+function addHydroDraftPoint(lat, lng) {
+  state.hydroDraft.push({ lat, lng });
+  if (state.hydroDraftLayer) state.terrainMap.removeLayer(state.hydroDraftLayer);
+  state.hydroDraftLayer = L.polyline(state.hydroDraft.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 3, dashArray: '5,5' }).addTo(state.terrainMap);
+}
+function finishHydroManual() {
+  if (state.hydroDraft.length < 2) return showToast('Marca al menos 2 puntos.', 'warn');
+  state.hydroData.push({ name: `Cauce Manual ${state.hydroData.length + 1}`, kind: 'river', manual: true, coords: [...state.hydroDraft] });
+  state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; }
+  renderHydroLayers(); setTerrainDrawMode('none'); showToast('Cauce manual guardado.', 'success');
+}
+function renderHydroLayers() {
+  state.hydroGroup.clearLayers();
+  if (document.getElementById('chkShowHydro').checked) {
+    state.hydroData.forEach(h => {
+      if (h.kind === 'lake') L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 2, fillColor: '#00e5ff', fillOpacity: 0.35 }).bindTooltip(h.name).addTo(state.hydroGroup);
+      else L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 3 }).bindTooltip(h.name).addTo(state.hydroGroup);
+    });
+  }
+  document.getElementById('badgeHydro').textContent = `${state.hydroData.length} elem`;
+}
+function clearHydro() { state.hydroData = []; state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; } renderHydroLayers(); }

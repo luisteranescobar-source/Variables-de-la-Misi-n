@@ -1,378 +1,162 @@
-// ============================================================================
-// CCMM.JS - Clima en Vivo, Caudal Fluvial sobre Río Real, Tema Base, Tabla 24h y Semáforo
-// ============================================================================
-
-window.mapCcmm = null;
-let ccmmLayerGroup = null;
-let riverMarker = null;
-
-function initCcmmMap() {
-  if (window.mapCcmm) return;
-  const bases = createBaseLayers();
-  window.mapCcmm = L.map('map-ccmm', {
-    center: [APP_STATE.ccmm.lat, APP_STATE.ccmm.lng],
-    zoom: 12,
-    layers: [bases.defaultLayer]
-  });
-  L.control.layers(bases.baseMaps, bases.overlays, { position: 'topright' }).addTo(window.mapCcmm);
-  ccmmLayerGroup = L.layerGroup().addTo(window.mapCcmm);
+// =========================================================================
+// INTERFAZ 2: CCMM
+// =========================================================================
+function initCCMMMap() {
+  if (state.ccmmMap) { refreshMapSize(state.ccmmMap); return; }
+  const c = getAOCenter(), layers = createBaseLayers();
+  const map = L.map('ccmmMap', { center: [c.lat, c.lng], zoom: 12, layers: [layers.defaultLayer] });
+  L.control.layers(layers.baseMaps, layers.overlays, { position: 'topright' }).addTo(map);
+  state.ccmmLayers = L.layerGroup().addTo(map);
+  state.ccmmMap = map;
+  attachResizeObserver('ccmmMap', () => state.ccmmMap);
+  renderCCMMMap(); refreshMapSize(map);
 }
 
-function beaufortScale(kmh) {
-  if (kmh < 2) return 'Grado 0 (Calma)';
-  if (kmh < 6) return 'Grado 1 (Aire ligero)';
-  if (kmh < 12) return 'Grado 2 (Brisa ligera)';
-  if (kmh < 20) return 'Grado 3 (Brisa suave)';
-  if (kmh < 30) return 'Grado 4 (Brisa moderada)';
-  if (kmh < 40) return 'Grado 5 (Brisa dura)';
-  if (kmh < 51) return 'Grado 6 (Brisa fuerte)';
-  if (kmh < 62) return 'Grado 7 (Ventarrón moderado)';
-  return 'Grado 8+ (Ventarrón fuerte)';
-}
-
-function cloudOctas(pct) {
-  const oct = Math.round((pct / 100) * 8);
-  let code = 'CAVOK';
-  if (oct >= 1 && oct <= 2) code = 'FEW';
-  else if (oct >= 3 && oct <= 4) code = 'SCT (Parcial)';
-  else if (oct >= 5 && oct <= 7) code = 'BKN (Fraccionado)';
-  else if (oct === 8) code = 'OVC (Cubierto)';
-  return { oct, code };
-}
-
-function getMoonPhase4(dateStr) {
-  const d = new Date(dateStr + 'T12:00:00Z');
-  const synodic = 29.53058867;
-  const knownNew = new Date('2000-01-06T18:14:00Z');
-  const diffDays = (d - knownNew) / 86400000;
-  const age = ((diffDays % synodic) + synodic) % synodic;
-  const illum = Math.round((1 - Math.cos((age / synodic) * 2 * Math.PI)) / 2 * 100);
-
-  if (age < 3.7 || age >= 25.8) return { phase: 'Luna Nueva', detail: `${illum}%`, rise: '06:00', set: '18:00' };
-  if (age < 11.1) return { phase: 'Cuarto Creciente', detail: `${illum}%`, rise: '12:00', set: '24:00' };
-  if (age < 18.5) return { phase: 'Luna Llena', detail: `${illum}%`, rise: '18:00', set: '06:00' };
-  return { phase: 'Cuarto Menguante', detail: `${illum}%`, rise: '00:00', set: '12:00' };
-}
-
-async function loadCcmmData() {
-  const dateInput = document.getElementById('ccmm-date-input');
-  if (dateInput && dateInput.value) APP_STATE.ccmm.date = dateInput.value;
-  const lat = APP_STATE.ccmm.lat;
-  const lng = APP_STATE.ccmm.lng;
-
-  showToast('Consultando clima (Open-Meteo) y caudal fluvial (GloFAS)...');
-
+async function fetchCCMMData() {
+  const c = getAOCenter();
+  showToast('Consultando Open-Meteo y GloFAS...', 'info');
   try {
-    // 1. Clima y visibilidad (Open-Meteo)
-    const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,precipitation,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m&hourly=visibility,precipitation&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum&past_days=7&forecast_days=3&timezone=auto`;
-    const wRes = await fetch(wUrl);
-    const wData = await wRes.json();
+    const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}&current=temperature_2m,relative_humidity_2m,precipitation,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&past_days=7&forecast_days=2&timezone=auto`;
+    const fUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}&daily=river_discharge&forecast_days=3`;
+    const [wRes, fRes] = await Promise.all([fetch(wUrl).then(r => r.json()), fetch(fUrl).then(r => r.json()).catch(() => null)]);
 
-    // 2. Caudal Fluvial (GloFAS)
-    const fUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lng}&daily=river_discharge&past_days=3&forecast_days=3`;
-    const fRes = await fetch(fUrl);
-    const fData = await fRes.json();
-
-    const cur = wData.current || {};
-    const daily = wData.daily || {};
-    const rain7d = (daily.precipitation_sum || []).slice(0, 7).reduce((a, b) => a + (b || 0), 0);
-    const visM = (wData.hourly && wData.hourly.visibility && wData.hourly.visibility[12]) ? wData.hourly.visibility[12] : 15000;
-
-    APP_STATE.ccmm.weather = {
-      temp: cur.temperature_2m ?? 22,
-      tMin: daily.temperature_2m_min ? daily.temperature_2m_min[7] : 17,
-      tMax: daily.temperature_2m_max ? daily.temperature_2m_max[7] : 26,
-      hum: cur.relative_humidity_2m ?? 70,
-      pres: cur.surface_pressure ?? 1010,
-      cloud: cur.cloud_cover ?? 25,
-      wind: cur.wind_speed_10m ?? 12,
-      windDir: cur.wind_direction_10m ?? 210,
-      rainNow: cur.precipitation ?? 0,
-      rain7d,
-      visM
-    };
-
-    // Caudal y ubicación sobre río real si existe en Hidrografía
-    const disArr = (fData.daily && fData.daily.river_discharge) ? fData.daily.river_discharge : [15, 16, 16];
-    const disNow = disArr[3] ?? disArr[0] ?? 12.5;
-    const disPrev = disArr[2] ?? disNow;
-    let trend = 'Estable';
-    if (disNow > disPrev * 1.1) trend = 'En aumento';
-    else if (disNow < disPrev * 0.9) trend = 'En descenso';
-
-    let rLat = lat, rLng = lng, rName = 'Punto de control fluvial (arrastrable)';
-    const firstRiver = APP_STATE.hydroFeatures.find(h => !h.isPoly && h.latlngs.length > 0);
-    if (firstRiver) {
-      const mid = firstRiver.latlngs[Math.floor(firstRiver.latlngs.length / 2)];
-      rLat = mid[0]; rLng = mid[1]; rName = firstRiver.name || 'Río detectado en AO';
-    } else if (Math.abs(lat - (-11.938)) < 0.15 && Math.abs(lng - (-76.695)) < 0.15) {
-      rLat = -11.9432; rLng = -76.6975; rName = 'Río Rímac (Chosica)';
+    if (wRes && wRes.current) {
+      const cur = wRes.current;
+      const rain7 = (wRes.daily?.precipitation_sum || []).slice(0, 7).reduce((a, b) => a + (b || 0), 0);
+      state.ccmmData.cloud = cur.cloud_cover ?? 20;
+      state.ccmmData.temp = cur.temperature_2m ?? 22;
+      state.ccmmData.tMin = wRes.daily?.temperature_2m_min?.[7] ?? (state.ccmmData.temp - 4);
+      state.ccmmData.tMax = wRes.daily?.temperature_2m_max?.[7] ?? (state.ccmmData.temp + 4);
+      state.ccmmData.hum = cur.relative_humidity_2m ?? 65;
+      state.ccmmData.press = Math.round(cur.surface_pressure ?? 1012);
+      state.ccmmData.rain = cur.precipitation ?? 0;
+      state.ccmmData.rain7 = Number(rain7.toFixed(1));
+      state.ccmmData.wind = cur.wind_speed_10m ?? 12;
+      state.ccmmData.windDir = cur.wind_direction_10m ?? 220;
+      state.ccmmData.vis = state.ccmmData.rain > 5 ? 3500 : (state.ccmmData.cloud > 85 ? 8000 : 20000);
     }
-
-    APP_STATE.ccmm.river = { discharge: disNow, trend, lat: rLat, lng: rLng, name: rName };
-
-    // Prellenar Tema Base con datos reales del día seleccionado
-    const moon = getMoonPhase4(APP_STATE.ccmm.date);
-    const sr = daily.sunrise && daily.sunrise[7] ? daily.sunrise[7].slice(11, 16) : '05:45';
-    const ss = daily.sunset && daily.sunset[7] ? daily.sunset[7].slice(11, 16) : '18:30';
-    APP_STATE.ccmm.temaBase.icnm = sr;
-    APP_STATE.ccmm.temaBase.fcnv = ss;
-    APP_STATE.ccmm.temaBase.moonPhase = moon.phase;
-    APP_STATE.ccmm.temaBase.moonDetail = moon.detail;
-    APP_STATE.ccmm.temaBase.moonRise = moon.rise;
-    APP_STATE.ccmm.temaBase.moonSet = moon.set;
-
-    APP_STATE.ccmm.loaded = true;
-    syncTemaBaseInputs();
-    renderCcmmCards();
-    renderVisibilityBoard();
-    renderSemaforoMatrix();
-    renderCcmmMap();
-    showToast('Datos de CCMM actualizados.');
-  } catch (err) {
-    console.error(err);
-    showToast('No se pudo conectar a Open-Meteo. Puedes editar el Tema Base manualmente.');
-    renderVisibilityBoard();
-  }
-}
-
-function syncTemaBaseInputs() {
-  const tb = APP_STATE.ccmm.temaBase;
-  const setV = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-  setV('tb-dia', tb.diaLabel);
-  setV('tb-icnm', tb.icnm);
-  setV('tb-fcnv', tb.fcnv);
-  setV('tb-moon-phase', tb.moonPhase);
-  setV('tb-moon-range', tb.moonRange);
-  setV('tb-moon-rise', tb.moonRise);
-  setV('tb-moon-set', tb.moonSet);
-  setV('tb-fog-type', tb.fogType);
-  setV('tb-fog-start', tb.fogStart);
-  setV('tb-fog-end', tb.fogEnd);
-  const chk = document.getElementById('tb-fog-active');
-  if (chk) chk.checked = tb.fogActive;
-}
-
-function updateTemaBaseFromUI() {
-  const tb = APP_STATE.ccmm.temaBase;
-  tb.diaLabel = document.getElementById('tb-dia').value || 'DIA "D"';
-  tb.icnm = document.getElementById('tb-icnm').value || '05:45';
-  tb.fcnv = document.getElementById('tb-fcnv').value || '18:30';
-  tb.moonPhase = document.getElementById('tb-moon-phase').value;
-  tb.moonRange = document.getElementById('tb-moon-range').value || 'DESDE D AL D+4';
-  tb.moonRise = document.getElementById('tb-moon-rise').value || '02:00';
-  tb.moonSet = document.getElementById('tb-moon-set').value || '14:00';
-  tb.fogActive = document.getElementById('tb-fog-active').checked;
-  tb.fogType = document.getElementById('tb-fog-type').value;
-  tb.fogStart = document.getElementById('tb-fog-start').value || '04:30';
-  tb.fogEnd = document.getElementById('tb-fog-end').value || '07:30';
-  renderVisibilityBoard();
-  renderSemaforoMatrix();
-}
-
-function timeToHourFloat(hhmm) {
-  const [h, m] = (hhmm || '00:00').split(':').map(Number);
-  return h + (m || 0) / 60;
-}
-
-function isHourInRange(hr, startF, endF) {
-  if (startF <= endF) return hr >= startF && hr < endF;
-  return hr >= startF || hr < endF; // cruza medianoche
-}
-
-function compute24hVisibility() {
-  const tb = APP_STATE.ccmm.temaBase;
-  const icnm = timeToHourFloat(tb.icnm);
-  const fcnv = timeToHourFloat(tb.fcnv);
-  const mRise = timeToHourFloat(tb.moonRise);
-  const mSet = timeToHourFloat(tb.moonSet);
-  const fStart = timeToHourFloat(tb.fogStart);
-  const fEnd = timeToHourFloat(tb.fogEnd);
-
-  const hours = [];
-  for (let i = 0; i < 24; i++) {
-    const h = (18 + i) % 24;
-    const hMid = h + 0.5;
-    const isDay = hMid >= icnm && hMid < fcnv;
-    const hasMoon = tb.moonPhase !== 'Luna Nueva' && isHourInRange(hMid, mRise, mSet);
-    const hasFog = tb.fogActive && isHourInRange(hMid, fStart, fEnd);
-
-    let state = 'null'; // 'good' | 'lim' | 'null'
-    if (isDay) {
-      if (hasFog && tb.fogType.includes('Espesa')) state = 'null';
-      else if (hasFog) state = 'lim';
-      else state = 'good';
+    if (fRes && fRes.daily?.river_discharge) {
+      const arr = fRes.daily.river_discharge;
+      state.ccmmData.discharge = Number((arr[0] ?? 32).toFixed(1));
+      state.ccmmData.trend = (arr[1] > arr[0] * 1.1) ? 'En aumento ↑' : ((arr[1] < arr[0] * 0.9) ? 'En descenso ↓' : 'Estable →');
+    }
+    if (state.hydroData.length > 0 && state.hydroData[0].coords.length > 0) {
+      const mid = state.hydroData[0].coords[Math.floor(state.hydroData[0].coords.length / 2)];
+      state.riverPinPos = { lat: mid.lat, lng: mid.lng, name: state.hydroData[0].name };
     } else {
-      if (hasFog && tb.fogType.includes('Espesa')) state = 'null';
-      else if (hasMoon) state = 'lim';
-      else state = 'null';
+      state.riverPinPos = { lat: c.lat, lng: c.lng, name: 'Cauce cercano al AO' };
     }
-    hours.push({ label: String(h).padStart(2, '0') + '00', state });
-  }
-  return hours;
+    renderCCMMCards(); renderCCMMMatrix(); renderCCMMMap();
+    showToast('Datos CCMM actualizados.', 'success');
+  } catch (err) { showToast('Error al consultar clima: ' + err.message, 'error'); }
 }
 
-function renderVisibilityBoard() {
-  const tb = APP_STATE.ccmm.temaBase;
-  const hours = compute24hVisibility();
-  document.getElementById('vis-dia-title').textContent = tb.diaLabel;
-  document.getElementById('vis-icnm-txt').textContent = `ICNM: ${tb.icnm}`;
-  document.getElementById('vis-fcnv-txt').textContent = `FCNV: ${tb.fcnv}`;
-  document.getElementById('vis-moon-title').textContent = `${tb.moonPhase.toUpperCase()} (${tb.moonDetail}) ${tb.moonRange}`;
-  document.getElementById('vis-moon-rise').textContent = `SALIDA: ${tb.moonRise}`;
-  document.getElementById('vis-moon-set').textContent = `PUESTA: ${tb.moonSet}`;
-  document.getElementById('vis-fog-txt').textContent = tb.fogActive
-    ? `${tb.fogType}: ${tb.fogStart.replace(':','')} A ${tb.fogEnd.replace(':','')}`
-    : 'Sin neblina / restricciones adicionales';
-
-  const grid = document.getElementById('vis-bar-grid');
-  grid.innerHTML = hours.map(h => {
-    const cls = h.state === 'good' ? 'vis-good' : (h.state === 'lim' ? 'vis-lim' : 'vis-null');
-    return `<div class="vis-cell"><div class="vis-hour">${h.label}</div><div class="vis-block ${cls}"></div></div>`;
-  }).join('');
+function renderCCMMCards() {
+  const d = state.ccmmData, oct = Math.round(d.cloud / 12.5);
+  const code = oct === 0 ? 'SKC' : (oct <= 2 ? 'FEW' : (oct <= 4 ? 'SCT' : (oct <= 7 ? 'BKN' : 'OVC')));
+  document.getElementById('ccmmCloud').textContent = `${d.cloud}% (${oct}/8)`;
+  document.getElementById('ccmmCode').textContent = code;
+  document.getElementById('ccmmVis').textContent = `${d.vis} m (${d.vis > 5000 ? 'Buena' : 'Reducida'})`;
+  document.getElementById('ccmmTemp').textContent = `${d.temp}°C (${d.tMin.toFixed(1)}/${d.tMax.toFixed(1)})`;
+  document.getElementById('ccmmHum').textContent = `${d.hum} %`;
+  document.getElementById('ccmmPress').textContent = `${d.press} hPa`;
+  document.getElementById('ccmmRain').textContent = `${d.rain} mm`;
+  document.getElementById('ccmmRain7').textContent = `${d.rain7} mm`;
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  document.getElementById('ccmmWind').textContent = `${d.wind} km/h (${dirs[Math.round(d.windDir / 45) % 8]})`;
+  document.getElementById('ccmmBeaufort').textContent = d.wind < 6 ? 'Grado 1 (Ventolina)' : (d.wind < 20 ? 'Grado 3 (Brisa suave)' : (d.wind < 39 ? 'Grado 5 (Brisa fresca)' : 'Grado 7 (Fuerte)'));
+  document.getElementById('ccmmDischarge').textContent = `${d.discharge} m³/s`;
+  document.getElementById('ccmmTrend').textContent = d.trend;
+  const u = latLngToUTM(state.riverPinPos.lat, state.riverPinPos.lng);
+  document.getElementById('ccmmRiverCoords').textContent = `${state.riverPinPos.name} | UTM ${u.zone}${u.hemi} ${u.e}E ${u.n}N`;
 }
 
-function renderCcmmCards() {
-  const w = APP_STATE.ccmm.weather;
-  const r = APP_STATE.ccmm.river;
-  if (!w) return;
-  const oct = cloudOctas(w.cloud);
-  document.getElementById('ccmm-cloud').textContent = `${w.cloud}% (${oct.oct}/8) — ${oct.code}`;
-  document.getElementById('ccmm-vis').textContent = `${Math.round(w.visM)} m (${w.visM > 1000 ? 'Buena' : 'Limitada'})`;
-  document.getElementById('ccmm-temp').textContent = `${w.temp}°C (Mín ${w.tMin}° / Máx ${w.tMax}°)`;
-  document.getElementById('ccmm-hum').textContent = `${w.hum}%`;
-  document.getElementById('ccmm-pres').textContent = `${Math.round(w.pres)} hPa (${Math.round(w.pres * 0.75)} mmHg)`;
-  document.getElementById('ccmm-rain').textContent = `Actual: ${w.rainNow} mm | Acum. 7d: ${w.rain7d.toFixed(1)} mm`;
-  document.getElementById('ccmm-wind').textContent = `${w.wind} km/h (${w.windDir}°) — ${beaufortScale(w.wind)}`;
-  document.getElementById('ccmm-river-val').textContent = `${r.discharge.toFixed(1)} m³/s (${r.trend})`;
-  const utm = latLngToUTM(r.lat, r.lng);
-  document.getElementById('ccmm-river-loc').textContent = `${r.name} | UTM ${utm.text}`;
+function renderCCMMMap() {
+  if (!state.ccmmMap || !state.ccmmLayers) return;
+  state.ccmmLayers.clearLayers();
+  const c = getAOCenter();
+  if (state.vertices.length >= 3) L.polygon(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2, fillColor: '#06b6d4', fillOpacity: state.ccmmData.rain > 1 ? 0.25 : 0.08 }).addTo(state.ccmmLayers);
+  const rad = (state.ccmmData.windDir * Math.PI) / 180;
+  L.polyline([[c.lat, c.lng], [c.lat + Math.cos(rad) * 0.015, c.lng + Math.sin(rad) * 0.015]], { color: '#fbbf24', weight: 3.5 }).bindTooltip(`Viento ${state.ccmmData.wind} km/h`).addTo(state.ccmmLayers);
+  const icon = L.divIcon({ className: '', html: `<div class="glofas-pin">${state.ccmmData.discharge} m³/s</div>`, iconSize: [96, 26], iconAnchor: [48, 13] });
+  const pin = L.marker([state.riverPinPos.lat, state.riverPinPos.lng], { icon, draggable: true }).addTo(state.ccmmLayers);
+  pin.on('dragend', (ev) => { const pos = ev.target.getLatLng(); state.riverPinPos.lat = pos.lat; state.riverPinPos.lng = pos.lng; renderCCMMCards(); showToast('Pin GloFAS reubicado.', 'info'); });
 }
 
-function renderSemaforoMatrix() {
-  const w = APP_STATE.ccmm.weather || { visM: 12000, rain7d: 2, temp: 22, wind: 10, hum: 65 };
-  const tb = APP_STATE.ccmm.temaBase;
+function renderCCMMMatrix() {
+  const d = state.ccmmData, fogOn = document.getElementById('tbFogActive').checked;
   const rows = [
-    {
-      factor: 'Visibilidad',
-      status: tb.fogActive ? 'Marginal' : (w.visM < 1000 ? 'Desfavorable' : 'Favorable'),
-      detail: tb.fogActive ? `${tb.fogType} (${tb.fogStart}-${tb.fogEnd})` : `Visibilidad horizontal > ${(w.visM/1000).toFixed(1)} km`
-    },
-    {
-      factor: 'Transitabilidad (Suelo)',
-      status: w.rain7d > 35 ? 'Desfavorable' : (w.rain7d > 12 ? 'Marginal' : 'Favorable'),
-      detail: `Lluvia acumulada 7 días: ${w.rain7d.toFixed(1)} mm`
-    },
-    {
-      factor: 'Personal (Hombres)',
-      status: (w.temp > 32 || w.temp < 4) ? 'Desfavorable' : (w.temp > 28 || w.temp < 10 ? 'Marginal' : 'Favorable'),
-      detail: `Temp. ${w.temp}°C | Humedad ${w.hum}%`
-    },
-    {
-      factor: 'Equipos y Armamento',
-      status: w.hum > 85 ? 'Marginal' : 'Favorable',
-      detail: w.hum > 85 ? 'Humedad alta: riesgo de corrosión/condensación' : 'Condiciones operativas normales'
-    },
-    {
-      factor: 'Comunicaciones / RF',
-      status: w.rainNow > 5 ? 'Marginal' : 'Favorable',
-      detail: w.rainNow > 5 ? 'Precipitación activa: posible atenuación' : 'Propagación estable'
-    }
+    { factor: 'Visibilidad', level: (d.vis < 2000 || fogOn) ? 'yellow' : 'green', val: fogOn ? `${d.vis} m + ${document.getElementById('tbFogLabel').value}` : `${d.vis} m`, desc: fogOn ? 'Visibilidad reducida en horas críticas; requiere medios ópticos/térmicos.' : 'Buena observación terrestre y aérea.' },
+    { factor: 'Transitabilidad', level: d.rain7 > 25 ? 'red' : (d.rain7 > 8 ? 'yellow' : 'green'), val: `Acum. 7d: ${d.rain7} mm`, desc: d.rain7 > 25 ? 'Suelos saturados y enlodamiento; restringe vehículos a rueda.' : 'Suelo firme apto para maniobra.' },
+    { factor: 'Personal', level: (d.temp > 34 || d.temp < 4) ? 'red' : ((d.temp > 29 || d.hum > 85) ? 'yellow' : 'green'), val: `${d.temp}°C / ${d.hum}% HR`, desc: 'Condiciones térmicas manejables con hidratación estándar.' },
+    { factor: 'Equipos y Armamento', level: d.wind > 35 ? 'red' : (d.rain > 5 ? 'yellow' : 'green'), val: `Viento ${d.wind} km/h`, desc: d.wind > 35 ? 'Afecta trayectoria balística y drones ligeros.' : 'Sin restricciones críticas para equipos.' },
+    { factor: 'Comunicaciones', level: d.cloud > 90 && d.rain > 10 ? 'yellow' : 'green', val: `Nubosidad ${d.cloud}%`, desc: 'Propagación VHF/UHF y enlaces satelitales estables.' }
   ];
-  APP_STATE.ccmm.semaforo = rows;
-  const tbody = document.getElementById('semaforo-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = rows.map(r => {
-    const color = r.status === 'Favorable' ? '#22c55e' : (r.status === 'Marginal' ? '#f59e0b' : '#ef4444');
-    return `<tr><td><b>${r.factor}</b></td><td><span class="sem-dot" style="background:${color}"></span>${r.status}</td><td>${r.detail}</td></tr>`;
-  }).join('');
+  const badge = {
+    green: '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10.5px] font-semibold">FAVORABLE</span>',
+    yellow: '<span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 text-[10.5px] font-semibold">MARGINAL</span>',
+    red: '<span class="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/35 text-[10.5px] font-semibold">DESFAVORABLE</span>'
+  };
+  document.getElementById('ccmmMatrixBody').innerHTML = rows.map(r => `<tr class="hover:bg-slate-800/30"><td class="p-3 font-semibold text-white">${r.factor}</td><td class="p-3">${badge[r.level]}</td><td class="p-3 font-mono-tac text-slate-300">${r.val}</td><td class="p-3 text-slate-400">${r.desc}</td></tr>`).join('');
 }
 
-function renderCcmmMap() {
-  if (!window.mapCcmm || !ccmmLayerGroup) return;
-  ccmmLayerGroup.clearLayers();
-  if (APP_STATE.aoPoints.length >= 3) {
-    const poly = L.polygon(APP_STATE.aoPoints.map(p => [p.lat, p.lng]), {
-      color: '#f59e0b', weight: 2, fillOpacity: 0.05
-    }).addTo(ccmmLayerGroup);
-    window.mapCcmm.fitBounds(poly.getBounds(), { padding: [25, 25] });
-  }
-  const r = APP_STATE.ccmm.river;
-  riverMarker = L.marker([r.lat, r.lng], {
-    draggable: true,
-    icon: L.divIcon({
-      className: 'river-pin',
-      html: `<div style="background:#0284c7;color:#fff;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;border:2px solid #fff;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.5);">💧 ${r.discharge.toFixed(1)} m³/s</div>`,
-      iconSize: [110, 26], iconAnchor: [55, 13]
-    })
-  }).addTo(ccmmLayerGroup);
-  riverMarker.bindPopup(`<b>${r.name}</b><br>Caudal GloFAS: ${r.discharge.toFixed(1)} m³/s<br><i>Arrastra este marcador para reubicarlo en el cauce exacto.</i>`);
-  riverMarker.on('dragend', (ev) => {
-    const ll = ev.target.getLatLng();
-    APP_STATE.ccmm.river.lat = ll.lat;
-    APP_STATE.ccmm.river.lng = ll.lng;
-    APP_STATE.ccmm.river.name = 'Punto fluvial ajustado manualmente';
-    renderCcmmCards();
-  });
-}
+function timeToHourFloat(str) { const [h, m] = (str || '00:00').split(':').map(Number); return (h || 0) + (m || 0) / 60; }
 
-// Exportar Tabla de Visibilidad a SVG editable y PNG
-function buildVisibilitySVGString() {
-  const tb = APP_STATE.ccmm.temaBase;
-  const hours = compute24hVisibility();
-  const cellW = 36, startX = 28, barY = 145;
-  let cellsSvg = '';
-  hours.forEach((h, i) => {
-    const x = startX + i * cellW;
-    const fill = h.state === 'good' ? '#facc15' : (h.state === 'lim' ? '#94a3b8' : '#0f172a');
-    cellsSvg += `<text x="${x + 18}" y="${barY - 8}" font-size="10" font-weight="bold" text-anchor="middle" fill="#0f172a">${h.label}</text>`;
-    cellsSvg += `<rect x="${x + 2}" y="${barY}" width="${cellW - 4}" height="32" fill="${fill}" stroke="#cbd5e1" stroke-width="1"/>`;
+function rebuildVisibilityTable() {
+  const dateVal = document.getElementById('tbDate').value || dStr();
+  const icnm = timeToHourFloat(document.getElementById('tbICNM').value);
+  const fcnv = timeToHourFloat(document.getElementById('tbFCNV').value);
+  const phase = document.getElementById('tbMoonPhase').value;
+  const dayRange = document.getElementById('tbDayRange').value;
+  const mRise = timeToHourFloat(document.getElementById('tbMoonRise').value);
+  const mSet = timeToHourFloat(document.getElementById('tbMoonSet').value);
+  const fogOn = document.getElementById('tbFogActive').checked;
+  const fogLabel = document.getElementById('tbFogLabel').value;
+  const fogStart = timeToHourFloat(document.getElementById('tbFogStart').value);
+  const fogEnd = timeToHourFloat(document.getElementById('tbFogEnd').value);
+
+  const hoursOrder = []; for (let i = 0; i < 24; i++) hoursOrder.push((18 + i) % 24);
+  const inRange = (h, s, e) => s <= e ? (h >= s && h < e) : (h >= s || h < e);
+  const hasMoonLight = !phase.startsWith('Luna Nueva');
+
+  const cellW = 34, startX = 24, barY = 72, barH = 44, totalW = startX * 2 + 24 * cellW, totalH = 175;
+  let rects = '', labels = '';
+
+  hoursOrder.forEach((hr, idx) => {
+    const x = startX + idx * cellW, hMid = hr + 0.5;
+    const isDay = inRange(hMid, icnm, fcnv), isMoon = hasMoonLight && inRange(hMid, mRise, mSet), isFog = fogOn && inRange(hMid, fogStart, fogEnd);
+    const fill = isDay ? (isFog ? '#64748b' : '#facc15') : ((isMoon && !isFog) ? '#64748b' : '#020617');
+    rects += `<rect x="${x}" y="${barY}" width="${cellW}" height="${barH}" fill="${fill}" stroke="#334155" stroke-width="1"/>`;
+    labels += `<text x="${x + cellW / 2}" y="${barY - 8}" fill="#cbd5e1" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">${String(hr).padStart(2, '0')}00</text>`;
   });
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="920" height="310" style="font-family:Segoe UI,Arial,sans-serif;">
-    <rect width="920" height="310" fill="#1e293b"/>
-    <rect x="180" y="14" width="560" height="30" fill="#cbd5e1" stroke="#0f172a"/>
-    <text x="460" y="34" font-size="15" font-weight="bold" text-anchor="middle" fill="#0f172a">Condiciones Meteorológicas: Tabla de Visibilidad — ${tb.diaLabel}</text>
-    <rect x="360" y="50" width="200" height="18" fill="#facc15"/><text x="460" y="63" font-size="11" font-weight="bold" text-anchor="middle" fill="#000">BUENA VISIBILIDAD</text>
-    <rect x="360" y="68" width="200" height="18" fill="#94a3b8"/><text x="460" y="81" font-size="11" font-weight="bold" text-anchor="middle" fill="#000">VISIBILIDAD LIMITADA</text>
-    <rect x="360" y="86" width="200" height="18" fill="#0f172a"/><text x="460" y="99" font-size="11" font-weight="bold" text-anchor="middle" fill="#fff">VISIBILIDAD NULA</text>
-    <rect x="20" y="118" width="880" height="72" fill="#ffffff" rx="4"/>
-    ${cellsSvg}
-    <rect x="28" y="210" width="220" height="24" fill="#0f172a"/><text x="138" y="226" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">ILUMINACIÓN SOLAR</text>
-    <rect x="28" y="234" width="220" height="44" fill="#facc15"/><text x="138" y="252" font-size="12" font-weight="bold" text-anchor="middle" fill="#000">ICNM: ${tb.icnm}</text><text x="138" y="270" font-size="12" font-weight="bold" text-anchor="middle" fill="#000">FCNV: ${tb.fcnv}</text>
-    <rect x="280" y="210" width="320" height="36" fill="#0f172a"/><text x="440" y="225" font-size="11" font-weight="bold" text-anchor="middle" fill="#fff">ILUMINACIÓN LUNAR</text><text x="440" y="240" font-size="10" font-weight="bold" text-anchor="middle" fill="#fde047">${tb.moonPhase.toUpperCase()} (${tb.moonDetail}) ${tb.moonRange}</text>
-    <rect x="280" y="246" width="320" height="32" fill="#bfdbfe"/><text x="440" y="260" font-size="11" font-weight="bold" text-anchor="middle" fill="#0f172a">SALIDA: ${tb.moonRise} | PUESTA: ${tb.moonSet}</text>
-    <rect x="630" y="210" width="262" height="24" fill="#0f172a"/><text x="761" y="226" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">OTROS FACTORES METEOROLÓGICOS</text>
-    <rect x="630" y="234" width="262" height="44" fill="#1d4ed8"/><text x="761" y="260" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">${tb.fogActive ? tb.fogType + ': ' + tb.fogStart + ' a ' + tb.fogEnd : 'Sin restricciones adicionales'}</text>
-  </svg>`;
+  document.getElementById('visTableContainer').innerHTML = `
+    <svg id="visTableSVG" xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="background:#05080f;border-radius:10px;">
+      <text x="${startX}" y="24" fill="#fbbf24" font-size="13" font-weight="bold" font-family="Inter, sans-serif">TABLA DE VISIBILIDAD DÍA "D" (${dateVal}) — ${dayRange}</text>
+      <text x="${startX}" y="42" fill="#94a3b8" font-size="11" font-family="Inter, sans-serif">ICNM: ${document.getElementById('tbICNM').value} | FCNV: ${document.getElementById('tbFCNV').value} | Luna: ${phase} (Sal: ${document.getElementById('tbMoonRise').value} / Pue: ${document.getElementById('tbMoonSet').value}) ${fogOn ? '| ' + fogLabel : ''}</text>
+      ${labels}${rects}
+      <rect x="${startX}" y="136" width="14" height="14" fill="#facc15" stroke="#475569"/>
+      <text x="${startX + 20}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Buena (Luz Solar)</text>
+      <rect x="${startX + 210}" y="136" width="14" height="14" fill="#64748b" stroke="#475569"/>
+      <text x="${startX + 230}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Limitada (Luna / Neblina)</text>
+      <rect x="${startX + 460}" y="136" width="14" height="14" fill="#020617" stroke="#475569"/>
+      <text x="${startX + 480}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Nula (Oscuridad Total)</text>
+    </svg>`;
 }
 
 function exportVisibilitySVG() {
-  const svgStr = buildVisibilitySVGString();
-  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `tabla_visibilidad_${APP_STATE.ccmm.date}.svg`;
-  a.click();
-  showToast('Tabla de Visibilidad exportada en SVG editable.');
+  const svgEl = document.getElementById('visTableSVG'); if (!svgEl) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svgEl.outerHTML], { type: 'image/svg+xml;charset=utf-8' }));
+  a.download = `Tabla_Visibilidad_${dStr()}.svg`; a.click(); showToast('SVG exportado.', 'success');
 }
 
 function exportVisibilityPNG() {
-  const svgStr = buildVisibilitySVGString();
-  const img = new Image();
-  const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
+  const svgEl = document.getElementById('visTableSVG'); if (!svgEl) return;
+  const img = new Image(), url = URL.createObjectURL(new Blob([svgEl.outerHTML], { type: 'image/svg+xml;charset=utf-8' }));
   img.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 920; canvas.height = 310;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    URL.revokeObjectURL(url);
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = `tabla_visibilidad_${APP_STATE.ccmm.date}.png`;
-    a.click();
-    showToast('Tabla de Visibilidad exportada en PNG.');
+    const c = document.createElement('canvas'); c.width = svgEl.getAttribute('width') * 2; c.height = svgEl.getAttribute('height') * 2;
+    const ctx = c.getContext('2d'); ctx.scale(2, 2); ctx.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `Tabla_Visibilidad_${dStr()}.png`; a.click(); showToast('PNG exportado.', 'success');
   };
   img.src = url;
 }
