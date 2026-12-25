@@ -1,6 +1,7 @@
 // =========================================================================
-// INTERFAZ 1: TERRENO
+// TERRENO.JS — Interfaz 1: Los 9 Factores del Terreno (ME 1-132 / ME 30-32)
 // =========================================================================
+
 function initTerrainMap() {
   if (typeof L === 'undefined') return showToast('Leaflet no cargó.', 'error');
   const layers = createBaseLayers();
@@ -9,23 +10,59 @@ function initTerrainMap() {
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
   state.aoMarkersGroup = L.layerGroup().addTo(map);
-  state.vegGroup = L.layerGroup().addTo(map);
-  state.roadsGroup = L.layerGroup().addTo(map);
-  state.hydroGroup = L.layerGroup().addTo(map);
+  state.vegGroup       = L.layerGroup().addTo(map);
+  state.soilGroup      = L.layerGroup().addTo(map);
+  state.hydroGroup     = L.layerGroup().addTo(map);
+  state.obrasGroup     = L.layerGroup().addTo(map);
+  state.locGroup       = L.layerGroup().addTo(map);
+  state.roadsGroup     = L.layerGroup().addTo(map);
+  state.ccmmFxGroup    = L.layerGroup().addTo(map);
 
   map.on('mousemove', (e) => {
     const { lat, lng } = e.latlng;
-    const u = latLngToUTM(lat, lng);
-    document.getElementById('terrainCoordsBar').textContent = `UTM: ${u.zone}${u.hemi} ${u.e}E ${u.n}N | WGS84: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById('terrainCoordsBar').textContent =
+      `${state.coordMode.toUpperCase()}: ${formatCoordByMode(lat, lng, state.coordMode)} | Lat/Lon: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     updateLiveInspector(lat, lng);
+
+    // Trazado libre (mano alzada) del AO
+    if (state.drawMode === 'ao_freehand' && state.isFreehandDown) {
+      const last = state.vertices[state.vertices.length - 1];
+      if (!last || haversineM(last.lat, last.lng, lat, lng) > 95) {
+        state.vertices.push({ lat, lng });
+        rebuildAO(true);
+      }
+    }
+  });
+
+  map.on('mousedown', (e) => {
+    if (state.drawMode === 'ao_freehand') {
+      state.isFreehandDown = true;
+      map.dragging.disable();
+      state.vertices = [{ lat: e.latlng.lat, lng: e.latlng.lng }];
+      rebuildAO(true);
+    }
+  });
+
+  map.on('mouseup', () => {
+    if (state.drawMode === 'ao_freehand' && state.isFreehandDown) {
+      state.isFreehandDown = false;
+      map.dragging.enable();
+      setTerrainDrawMode('none');
+      rebuildAO(false);
+      showToast(`AO trazado a mano alzada (${state.vertices.length} nodos).`, 'success');
+    }
   });
 
   map.on('click', (e) => {
     const { lat, lng } = e.latlng;
     if (state.drawMode === 'ao') addAOVertex(lat, lng);
-    else if (state.drawMode === 'veg') addVegDraftPoint(lat, lng);
-    else if (state.drawMode === 'road') addRoadDraftPoint(lat, lng);
-    else if (state.drawMode === 'hydro') addHydroDraftPoint(lat, lng);
+    else if (state.drawMode === 'veg') addDraftPoint('veg', lat, lng, '#a3e635');
+    else if (state.drawMode === 'soil') addDraftPoint('soil', lat, lng, '#d97706');
+    else if (state.drawMode === 'hydro') addDraftPoint('hydro', lat, lng, '#00e5ff');
+    else if (state.drawMode === 'obra') addObraManualAt(lat, lng);
+    else if (state.drawMode === 'loc') addDraftPoint('loc', lat, lng, '#f43f5e');
+    else if (state.drawMode === 'road') addDraftPoint('road', lat, lng, '#f59e0b');
+    else if (state.drawMode === 'ccmm_fx') addDraftPoint('ccmm_fx', lat, lng, '#38bdf8');
   });
 
   state.terrainMap = map;
@@ -35,42 +72,75 @@ function initTerrainMap() {
 
 function setTerrainDrawMode(mode) {
   state.drawMode = (state.drawMode === mode) ? 'none' : mode;
+  state.isFreehandDown = false;
+  if (state.terrainMap) state.terrainMap.dragging.enable();
+
   const mapEl = document.getElementById('terrainMap');
   const banner = document.getElementById('terrainBanner');
-  ['btnDrawAO', 'btnDrawVeg', 'btnDrawRoad', 'btnDrawHydro'].forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
+  ['btnDrawAO', 'btnDrawAOFreehand', 'btnDrawVeg', 'btnDrawSoil', 'btnDrawHydro', 'btnDrawObra', 'btnDrawLoc', 'btnDrawRoad', 'btnDrawCcmmFx']
+    .forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
+
   if (state.drawMode === 'none') {
     mapEl.classList.remove('cursor-crosshair');
     banner.classList.add('hidden');
   } else {
     mapEl.classList.add('cursor-crosshair');
     banner.classList.remove('hidden');
-    const mapBtn = { ao: 'btnDrawAO', veg: 'btnDrawVeg', road: 'btnDrawRoad', hydro: 'btnDrawHydro' };
+    const mapBtn = {
+      ao: 'btnDrawAO', ao_freehand: 'btnDrawAOFreehand', veg: 'btnDrawVeg',
+      soil: 'btnDrawSoil', hydro: 'btnDrawHydro', obra: 'btnDrawObra',
+      loc: 'btnDrawLoc', road: 'btnDrawRoad', ccmm_fx: 'btnDrawCcmmFx'
+    };
     const texts = {
-      ao: 'TRAZADO DE AO: Clic en el mapa para agregar vértices (P1, P2...)',
-      veg: 'VEGETACIÓN MANUAL: Clic para marcar vértices y pulsa "Finalizar"',
-      road: 'VÍA MANUAL: Clic a lo largo de la ruta y pulsa "Finalizar Vía"',
-      hydro: 'CAUCE MANUAL: Clic a lo largo del río/quebrada y pulsa "Finalizar Cauce"'
+      ao: 'TRAZADO AO (PUNTOS): Clic en el mapa para agregar vértices',
+      ao_freehand: 'TRAZADO LIBRE AO: Mantén presionado el clic y dibuja el contorno (ej. río o divisoria)',
+      veg: 'VEGETACIÓN: Clic para marcar vértices y pulsa "Finalizar"',
+      soil: 'SUELO: Clic para marcar vértices y pulsa "Finalizar"',
+      hydro: 'HIDROGRAFÍA: Clic a lo largo del cauce y pulsa "Finalizar"',
+      obra: 'OBRA DE ARTE: Clic en el mapa para ubicar Puente/Túnel/Canal/Represa',
+      loc: 'LOCALIDAD: Clic para marcar el perímetro urbano y pulsa "Finalizar"',
+      road: 'VÍA MANUAL: Clic a lo largo de la ruta y pulsa "Finalizar"',
+      ccmm_fx: 'EFECTO CCMM: Clic para marcar zona inundada/enlodada y pulsa "Finalizar"'
     };
     document.getElementById(mapBtn[state.drawMode])?.classList.add('tool-active');
     banner.textContent = texts[state.drawMode];
   }
 }
 
-function addAOVertex(lat, lng) { state.vertices.push({ lat, lng }); rebuildAO(); }
+// Utilidad genérica de borrador de dibujo
+function addDraftPoint(kind, lat, lng, color) {
+  const draftKey = kind === 'ccmm_fx' ? 'ccmmFxDraft' : `${kind}Draft`;
+  const layerKey = kind === 'ccmm_fx' ? 'ccmmFxDraftLayer' : `${kind}DraftLayer`;
+  state[draftKey].push({ lat, lng });
+  if (state[layerKey]) state.terrainMap.removeLayer(state[layerKey]);
+  state[layerKey] = L.polyline(state[draftKey].map(p => [p.lat, p.lng]), { color, weight: 3, dashArray: '5,5' }).addTo(state.terrainMap);
+}
 
-function rebuildAO() {
+// =========================================================================
+// 1. ÁREA DE OPERACIONES (AO)
+// =========================================================================
+function addAOVertex(lat, lng) { state.vertices.push({ lat, lng }); rebuildAO(false); }
+
+function rebuildAO(lightMode = false) {
   if (!state.terrainMap) return;
   state.aoMarkersGroup.clearLayers();
   if (state.aoPolygon) { state.terrainMap.removeLayer(state.aoPolygon); state.aoPolygon = null; }
 
-  state.vertices.forEach((pt, idx) => {
-    const icon = L.divIcon({ className: '', html: `<div class="ao-vertex-icon">P${idx + 1}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
-    const m = L.marker([pt.lat, pt.lng], { icon, draggable: true }).addTo(state.aoMarkersGroup);
-    m.on('dragend', (ev) => { const pos = ev.target.getLatLng(); state.vertices[idx] = { lat: pos.lat, lng: pos.lng }; rebuildAO(); });
-  });
+  // En modo mano alzada con muchos puntos, no saturamos con decenas de íconos P1..P60
+  if (!lightMode && state.vertices.length <= 20) {
+    state.vertices.forEach((pt, idx) => {
+      const icon = L.divIcon({ className: '', html: `<div class="ao-vertex-icon">P${idx + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+      const m = L.marker([pt.lat, pt.lng], { icon, draggable: true }).addTo(state.aoMarkersGroup);
+      m.on('dragend', (ev) => { const pos = ev.target.getLatLng(); state.vertices[idx] = { lat: pos.lat, lng: pos.lng }; rebuildAO(false); });
+    });
+  }
 
   if (state.vertices.length >= 3) {
-    state.aoPolygon = L.polygon(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2.5, dashArray: '6,5', fillColor: '#f59e0b', fillOpacity: 0.06 }).addTo(state.terrainMap);
+    state.aoPolygon = L.polygon(state.vertices.map(v => [v.lat, v.lng]), {
+      color: '#f59e0b', weight: 2.5, dashArray: '6,5', fillColor: '#f59e0b', fillOpacity: 0.05
+    }).addTo(state.terrainMap);
+  } else if (state.vertices.length === 2) {
+    state.aoPolygon = L.polyline(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2.5, dashArray: '6,5' }).addTo(state.terrainMap);
   }
 
   document.getElementById('badgeAO').textContent = `${state.vertices.length} pts`;
@@ -81,13 +151,14 @@ function rebuildAO() {
     document.getElementById('aoPerimVal').textContent = '0.00 km';
     return;
   }
-  list.innerHTML = state.vertices.map((pt, i) => {
-    const u = latLngToUTM(pt.lat, pt.lng);
-    return `<div class="flex items-center justify-between bg-obsidian-900 px-2 py-1 rounded">
-      <span><strong class="text-amber-400">P${i + 1}</strong> ${u.zone}${u.hemi} ${u.e}E ${u.n}N</span>
-      <button type="button" onclick="removeAOVertex(${i})" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer">✕</button>
-    </div>`;
-  }).join('');
+
+  if (!lightMode) {
+    list.innerHTML = state.vertices.slice(0, 30).map((pt, i) => `
+      <div class="flex items-center justify-between bg-obsidian-900 px-2 py-1 rounded">
+        <span class="truncate"><strong class="text-amber-400">P${i + 1}</strong> ${formatCoordByMode(pt.lat, pt.lng, state.coordMode)}</span>
+        <button type="button" onclick="removeAOVertex(${i})" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer ml-1">✕</button>
+      </div>`).join('') + (state.vertices.length > 30 ? `<div class="text-center text-[10px] text-slate-500">...y ${state.vertices.length - 30} nodos más</div>` : '');
+  }
 
   let perim = 0;
   for (let i = 0; i < state.vertices.length; i++) {
@@ -104,26 +175,28 @@ function rebuildAO() {
   document.getElementById('aoAreaVal').textContent = `${areaKm2.toFixed(2)} km²`;
   document.getElementById('aoPerimVal').textContent = `${(perim / 1000).toFixed(2)} km`;
 }
-window.removeAOVertex = function(i) { state.vertices.splice(i, 1); rebuildAO(); };
+window.removeAOVertex = function(i) { state.vertices.splice(i, 1); rebuildAO(false); };
 
 function loadSampleAO() {
   state.vertices = [
     { lat: -11.926, lng: -76.716 }, { lat: -11.926, lng: -76.678 },
     { lat: -11.960, lng: -76.678 }, { lat: -11.960, lng: -76.716 }
   ];
-  rebuildAO();
+  rebuildAO(false);
   if (state.aoPolygon && state.terrainMap) state.terrainMap.fitBounds(state.aoPolygon.getBounds(), { padding: [30, 30] });
   showToast('AO de prueba cargado en Chosica / Río Rímac.', 'success');
 }
 
-function clearAO() { state.vertices = []; clearRelief(); rebuildAO(); showToast('AO limpiada.', 'info'); }
+function clearAO() { state.vertices = []; clearRelief(); rebuildAO(false); showToast('AO limpiada.', 'info'); }
 
-// --- RELIEVE DEM ---
+// =========================================================================
+// 2. RELIEVE DEM (ACHURADO FINO + 3 CAPAS SEPARADAS PARA KMZ)
+// =========================================================================
 function lng2tile(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
 function lat2tile(lat, z) { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z)); }
 function tile2lng(x, z) { return x / Math.pow(2, z) * 360 - 180; }
 function tile2lat(y, z) { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); }
-function loadImageCORS(url) { return new Promise((res, rej) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => res(img); img.onerror = () => rej(new Error('Error DEM')); img.src = url; }); }
+function loadImageCORS(url) { return new Promise((res, rej) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => res(img); img.onerror = () => rej(new Error('Error cargando tesela')); img.src = url; }); }
 
 async function analyzeDEM() {
   if (state.vertices.length < 3) return showToast('Traza al menos 3 vértices del AO primero.', 'warn');
@@ -192,10 +265,16 @@ function renderReliefOverlay() {
   const showI = document.getElementById('chkImped').checked;
   const style = document.getElementById('selReliefStyle').value;
 
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  const out = ctx.createImageData(W, H);
-  const d = out.data;
+  // Canvas principal + 3 canvas separados para KMZ (Adecuado, Restrictivo, Impeditivo)
+  const cAll = document.createElement('canvas'); cAll.width = W; cAll.height = H;
+  const cAdec = document.createElement('canvas'); cAdec.width = W; cAdec.height = H;
+  const cRestr = document.createElement('canvas'); cRestr.width = W; cRestr.height = H;
+  const cImped = document.createElement('canvas'); cImped.width = W; cImped.height = H;
+
+  const ctxAll = cAll.getContext('2d'), outAll = ctxAll.createImageData(W, H), dAll = outAll.data;
+  const ctxA = cAdec.getContext('2d'), outA = ctxA.createImageData(W, H), dA = outA.data;
+  const ctxR = cRestr.getContext('2d'), outR = ctxR.createImageData(W, H), dR = outR.data;
+  const ctxI = cImped.getContext('2d'), outI = ctxI.createImageData(W, H), dI = outI.data;
 
   let minE = Infinity, maxE = -Infinity, sumS = 0, maxS = 0, cA = 0, cR = 0, cI = 0, total = 0;
 
@@ -208,26 +287,48 @@ function renderReliefOverlay() {
       if (e < minE) minE = e; if (e > maxE) maxE = e;
       sumS += s; if (s > maxS) maxS = s; total++;
 
-      let cls = s >= th.imped ? 2 : (s >= th.restr ? 1 : 0);
-      if (cls === 2) cI++; else if (cls === 1) cR++; else cA++;
-
+      const cls = s >= th.imped ? 2 : (s >= th.restr ? 1 : 0);
       const p = idx * 4;
-      if (cls === 0 && showA) {
-        d[p] = 16; d[p + 1] = 185; d[p + 2] = 129; d[p + 3] = style === 'solid' ? 120 : 40;
-      } else if (cls === 1 && showR) {
-        const hatch = ((x + y) % 6 < 2);
-        if (style === 'solid' || hatch) { d[p] = 245; d[p + 1] = 158; d[p + 2] = 11; d[p + 3] = style === 'solid' ? 165 : 215; }
-      } else if (cls === 2 && showI) {
-        const cross = ((x + y) % 6 < 2) || (((x - y) % 6 + 6) % 6 < 2);
-        if (style === 'solid' || cross) { d[p] = 239; d[p + 1] = 68; d[p + 2] = 68; d[p + 3] = style === 'solid' ? 185 : 230; }
+
+      // Achurado fino doctrinal (línea de 1px cada 4px)
+      const fineHatch = ((x + y) % 4 === 0);
+      const fineCross = ((x + y) % 4 === 0) || (((x - y) % 4 + 4) % 4 === 0);
+
+      if (cls === 0) {
+        cA++;
+        const alpha = style === 'solid' ? 110 : 38;
+        dA[p] = 16; dA[p+1] = 185; dA[p+2] = 129; dA[p+3] = alpha;
+        if (showA) { dAll[p] = 16; dAll[p+1] = 185; dAll[p+2] = 129; dAll[p+3] = alpha; }
+      } else if (cls === 1) {
+        cR++;
+        const alpha = (style === 'solid' || fineHatch) ? (style === 'solid' ? 160 : 210) : 28;
+        dR[p] = 245; dR[p+1] = 158; dR[p+2] = 11; dR[p+3] = alpha;
+        if (showR) { dAll[p] = 245; dAll[p+1] = 158; dAll[p+2] = 11; dAll[p+3] = alpha; }
+      } else {
+        cI++;
+        const alpha = (style === 'solid' || fineCross) ? (style === 'solid' ? 185 : 225) : 36;
+        dI[p] = 239; dI[p+1] = 68; dI[p+2] = 68; dI[p+3] = alpha;
+        if (showI) { dAll[p] = 239; dAll[p+1] = 68; dAll[p+2] = 68; dAll[p+3] = alpha; }
       }
     }
   }
-  ctx.putImageData(out, 0, 0);
-  state.reliefDataUrl = c.toDataURL('image/png');
+
+  ctxAll.putImageData(outAll, 0, 0);
+  ctxA.putImageData(outA, 0, 0);
+  ctxR.putImageData(outR, 0, 0);
+  ctxI.putImageData(outI, 0, 0);
+
+  state.reliefDataUrl = cAll.toDataURL('image/png');
+  state.reliefSplitUrls = {
+    adecuado: cA > 0 ? cAdec.toDataURL('image/png') : null,
+    restrictivo: cR > 0 ? cRestr.toDataURL('image/png') : null,
+    impeditivo: cI > 0 ? cImped.toDataURL('image/png') : null
+  };
 
   if (state.reliefOverlay) state.terrainMap.removeLayer(state.reliefOverlay);
-  state.reliefOverlay = L.imageOverlay(state.reliefDataUrl, [[bounds.south, bounds.west], [bounds.north, bounds.east]], { opacity: Number(document.getElementById('rngOpacity').value) / 100 }).addTo(state.terrainMap);
+  state.reliefOverlay = L.imageOverlay(state.reliefDataUrl, [[bounds.south, bounds.west], [bounds.north, bounds.east]], {
+    opacity: Number(document.getElementById('rngOpacity').value) / 100
+  }).addTo(state.terrainMap);
 
   if (total > 0) {
     const pA = (cA / total * 100).toFixed(1), pR = (cR / total * 100).toFixed(1), pI = (cI / total * 100).toFixed(1);
@@ -265,39 +366,416 @@ function updateLiveInspector(lat, lng) {
 function clearRelief() {
   if (state.reliefOverlay && state.terrainMap) state.terrainMap.removeLayer(state.reliefOverlay);
   state.reliefOverlay = null; state.reliefDataUrl = null; state.dem = null; state.reliefStats = null;
+  state.reliefSplitUrls = { adecuado: null, restrictivo: null, impeditivo: null };
   document.getElementById('statsSection').classList.add('hidden');
   document.getElementById('liveInspector').classList.add('hidden');
   document.getElementById('badgeRelieve').textContent = 'Sin DEM';
 }
 
-// --- VEGETACIÓN, VÍAS, HIDROGRAFÍA ---
-function addVegDraftPoint(lat, lng) {
-  state.vegDraft.push({ lat, lng });
-  if (state.vegDraftLayer) state.terrainMap.removeLayer(state.vegDraftLayer);
-  state.vegDraftLayer = L.polyline(state.vegDraft.map(p => [p.lat, p.lng]), { color: '#a3e635', dashArray: '4,4' }).addTo(state.terrainMap);
+// =========================================================================
+// 3. VEGETACIÓN (OSM + SATELITAL POR VERDOR + MANUAL EDITABLE)
+// =========================================================================
+async function loadVegOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadVegOSM'); btn.textContent = 'Buscando vegetación...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+    const q = `[out:json][timeout:16];(way["natural"~"^(wood|scrub|grassland|heath)$"](${bbox});way["landuse"~"^(forest|orchard|farmland|meadow|vineyard)$"](${bbox}););out body;>;out skel qt;`;
+    const data = await fetchOverpass(q);
+    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
+    let added = 0;
+    (data.elements || []).forEach(el => {
+      if (el.type === 'way' && el.nodes) {
+        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
+        if (coords.length >= 3) {
+          const nat = el.tags?.natural || '', lu = el.tags?.landuse || '';
+          let vegType = 'Cultivos / Pastizal', cls = 'adecuado';
+          if (nat === 'wood' || lu === 'forest') { vegType = 'Árboles / Bosque denso'; cls = 'impeditivo'; }
+          else if (nat === 'scrub' || lu === 'orchard' || lu === 'vineyard') { vegType = 'Arbustos / Árboles espaciados'; cls = 'restrictivo'; }
+          state.vegPolys.push({ id: 'veg_' + el.id, vegType, cls, name: el.tags?.name || vegType, coords });
+          added++;
+        }
+      }
+    });
+    renderVegLayers();
+    showToast(added ? `Se detectaron ${added} áreas de vegetación (OSM).` : 'OSM no tiene polígonos aquí. Prueba "Detectar por Satélite" o traza manual.', added ? 'success' : 'warn');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Detectar Vegetación (OSM)'; }
 }
+
+async function detectVegSatellite() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnDetectVegSat'); btn.textContent = 'Analizando satélite...';
+  try {
+    const b = state.aoPolygon.getBounds(), z = 13;
+    const xMin = lng2tile(b.getWest(), z), xMax = lng2tile(b.getEast(), z);
+    const yMin = lat2tile(b.getNorth(), z), yMax = lat2tile(b.getSouth(), z);
+    if ((xMax - xMin + 1) * (yMax - yMin + 1) > 12) throw new Error('Reduce un poco el AO para escaneo satelital.');
+    const W = (xMax - xMin + 1) * 256, H = (yMax - yMin + 1) * 256;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const ctx = off.getContext('2d', { willReadFrequently: true });
+    const jobs = [];
+    for (let tx = xMin; tx <= xMax; tx++) {
+      for (let ty = yMin; ty <= yMax; ty++) {
+        const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+        jobs.push(loadImageCORS(url).then(img => ctx.drawImage(img, (tx - xMin) * 256, (ty - yMin) * 256)).catch(() => {}));
+      }
+    }
+    await Promise.all(jobs);
+    const data = ctx.getImageData(0, 0, W, H).data;
+    const north = tile2lat(yMin, z), south = tile2lat(yMax + 1, z);
+    const west = tile2lng(xMin, z), east = tile2lng(xMax + 1, z);
+    const cell = 24;
+    let added = 0;
+    for (let y = 0; y < H; y += cell) {
+      for (let x = 0; x < W; x += cell) {
+        const latC = north - ((y + cell/2) / H) * (north - south);
+        const lngC = west + ((x + cell/2) / W) * (east - west);
+        if (!pointInPolygon(latC, lngC, state.vertices)) continue;
+        let greenPx = 0, darkGreenPx = 0, tot = 0;
+        for (let dy = 0; dy < cell && y + dy < H; dy += 4) {
+          for (let dx = 0; dx < cell && x + dx < W; dx += 4) {
+            const p = ((y + dy) * W + (x + dx)) * 4;
+            const r = data[p], g = data[p+1], bl = data[p+2];
+            const exg = 2 * g - r - bl;
+            if (exg > 22 && g > r + 8 && g > bl + 8) {
+              greenPx++;
+              if (g < 105) darkGreenPx++;
+            }
+            tot++;
+          }
+        }
+        if (tot > 0 && greenPx / tot > 0.45 && added < 35) {
+          const dLat = (cell / H) * (north - south) * 0.5, dLng = (cell / W) * (east - west) * 0.5;
+          const isDense = (darkGreenPx / greenPx) > 0.5;
+          state.vegPolys.push({
+            id: 'vegsat_' + Date.now() + '_' + added,
+            vegType: isDense ? 'Bosque / Vegetación densa (Sat)' : 'Cultivos / Vegetación media (Sat)',
+            cls: isDense ? 'impeditivo' : 'restrictivo',
+            name: isDense ? 'Bosque Denso (Sat)' : 'Vegetación Media (Sat)',
+            coords: [
+              { lat: latC + dLat, lng: lngC - dLng }, { lat: latC + dLat, lng: lngC + dLng },
+              { lat: latC - dLat, lng: lngC + dLng }, { lat: latC - dLat, lng: lngC - dLng }
+            ]
+          });
+          added++;
+        }
+      }
+    }
+    renderVegLayers();
+    showToast(added ? `Detección satelital: ${added} parches de vegetación identificados.` : 'No se detectó vegetación densa en las imágenes satelitales.', added ? 'success' : 'warn');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Detectar por Satélite'; }
+}
+
 function finishVegPoly() {
   if (state.vegDraft.length < 3) return showToast('Marca al menos 3 puntos.', 'warn');
-  state.vegPolys.push({ type: document.getElementById('selVegType').value, coords: [...state.vegDraft] });
+  const vegType = document.getElementById('selVegKind').value;
+  const cls = document.getElementById('selVegClass').value;
+  state.vegPolys.push({ id: 'veg_' + Date.now(), vegType, cls, name: `${vegType} (${cls})`, coords: [...state.vegDraft] });
   state.vegDraft = []; if (state.vegDraftLayer) { state.terrainMap.removeLayer(state.vegDraftLayer); state.vegDraftLayer = null; }
   renderVegLayers(); setTerrainDrawMode('none'); showToast('Vegetación agregada.', 'success');
 }
+
 function renderVegLayers() {
   state.vegGroup.clearLayers();
-  state.vegPolys.forEach(v => {
-    const col = v.type === 'impeditivo' ? '#15803d' : '#84cc16';
-    L.polygon(v.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: col, fillOpacity: 0.35 }).bindTooltip(`Vegetación ${v.type.toUpperCase()}`).addTo(state.vegGroup);
-  });
+  if (document.getElementById('chkShowVeg').checked) {
+    state.vegPolys.forEach((v, idx) => {
+      const col = v.cls === 'impeditivo' ? '#15803d' : (v.cls === 'restrictivo' ? '#84cc16' : '#34d399');
+      const poly = L.polygon(v.coords.map(p => [p.lat, p.lng]), {
+        color: col, weight: 2, fillColor: col, fillOpacity: v.cls === 'impeditivo' ? 0.45 : 0.25,
+        dashArray: v.cls === 'restrictivo' ? '5,4' : ''
+      }).bindTooltip(`${v.vegType} — ${v.cls.toUpperCase()} (Clic para editar)`).addTo(state.vegGroup);
+      poly.on('click', () => {
+        const next = v.cls === 'impeditivo' ? 'restrictivo' : (v.cls === 'restrictivo' ? 'adecuado' : 'impeditivo');
+        state.vegPolys[idx].cls = next;
+        renderVegLayers();
+        showToast(`Vegetación cambiada a ${next.toUpperCase()}.`, 'info');
+      });
+    });
+  }
   document.getElementById('badgeVeg').textContent = `${state.vegPolys.length} zonas`;
 }
+
 function clearVeg() { state.vegPolys = []; state.vegDraft = []; if (state.vegDraftLayer) { state.terrainMap.removeLayer(state.vegDraftLayer); state.vegDraftLayer = null; } renderVegLayers(); }
+
+// =========================================================================
+// 4. NATURALEZA DEL SUELO (SOILGRIDS / OSM + MANUAL ME 1-132)
+// =========================================================================
+async function detectSoilAuto() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadSoilAuto'); btn.textContent = 'Consultando SoilGrids...';
+  try {
+    const c = getAOCenter();
+    const url = `https://rest.isric.org/soilgrids/v2.0/properties/query?lon=${c.lng.toFixed(4)}&lat=${c.lat.toFixed(4)}&property=clay&property=sand&depth=0-5cm&value=mean`;
+    let soilType = 'Arcilloso con arena';
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const layers = data.properties?.layers || [];
+        const clay = layers.find(l => l.name === 'clay')?.depths?.[0]?.values?.mean || 250; // g/kg
+        const sand = layers.find(l => l.name === 'sand')?.depths?.[0]?.values?.mean || 400;
+        if (sand > 650) soilType = 'Arenoso (fino)';
+        else if (clay > 400) soilType = state.ccmmData.rain7 > 15 ? 'Arcilloso húmedo' : 'Arcilloso compacto';
+        else soilType = 'Arcilloso con arena';
+      }
+    } catch (_) { /* Respaldo si SoilGrids limita CORS */ }
+    const info = SOIL_TYPES_ME1132[soilType];
+    state.soilPolys.push({
+      id: 'soil_' + Date.now(), soilType, res: info.res, cls: info.defaultCls,
+      name: `Suelo dominante: ${soilType}`, coords: [...state.vertices]
+    });
+    renderSoilLayers();
+    showToast(`Suelo estimado: ${soilType} (${info.res}) — ${info.defaultCls.toUpperCase()}.`, 'success');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Estimar Suelo (SoilGrids)'; }
+}
+
+function finishSoilPoly() {
+  if (state.soilDraft.length < 3) return showToast('Marca al menos 3 puntos.', 'warn');
+  const soilType = document.getElementById('selSoilType').value;
+  const cls = document.getElementById('selSoilClass').value;
+  const res = SOIL_TYPES_ME1132[soilType]?.res || '--';
+  state.soilPolys.push({ id: 'soil_' + Date.now(), soilType, res, cls, name: `${soilType} (${res})`, coords: [...state.soilDraft] });
+  state.soilDraft = []; if (state.soilDraftLayer) { state.terrainMap.removeLayer(state.soilDraftLayer); state.soilDraftLayer = null; }
+  renderSoilLayers(); setTerrainDrawMode('none'); showToast('Zona de suelo guardada.', 'success');
+}
+
+function renderSoilLayers() {
+  state.soilGroup.clearLayers();
+  if (document.getElementById('chkShowSoil').checked) {
+    state.soilPolys.forEach(s => {
+      const col = s.cls === 'impeditivo' ? '#b45309' : (s.cls === 'restrictivo' ? '#d97706' : '#a16207');
+      L.polygon(s.coords.map(p => [p.lat, p.lng]), {
+        color: col, weight: 2, dashArray: '4,4', fillColor: col, fillOpacity: 0.22
+      }).bindTooltip(`${s.soilType} (${s.res}) — ${s.cls.toUpperCase()}`).addTo(state.soilGroup);
+    });
+  }
+  document.getElementById('badgeSoil').textContent = `${state.soilPolys.length} zonas`;
+}
+function clearSoil() { state.soilPolys = []; state.soilDraft = []; if (state.soilDraftLayer) { state.terrainMap.removeLayer(state.soilDraftLayer); state.soilDraftLayer = null; } renderSoilLayers(); }
+
+// =========================================================================
+// 5. HIDROGRAFÍA (OSM + HEXÁGONOS [V | P] EDITABLES FIG. 4.5)
+// =========================================================================
+async function loadHydroOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadHydro'); btn.textContent = 'Descargando ríos...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const q = `[out:json][timeout:16];(way["waterway"~"^(river|stream|canal)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});way["natural"="water"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
+    const data = await fetchOverpass(q);
+    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
+    state.hydroData = state.hydroData.filter(h => h.manual);
+    const qFlow = state.ccmmData.discharge || 25;
+    (data.elements || []).forEach(el => {
+      if (el.type === 'way' && el.nodes) {
+        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
+        if (coords.length >= 2) {
+          const isLake = el.tags?.natural === 'water';
+          const isRiver = el.tags?.waterway === 'river';
+          // Estimación doctrinal basada en GloFAS + jerarquía del cauce
+          const vel = isLake ? 0.1 : (isRiver ? Number(Math.min(4.5, 0.8 + qFlow / 30).toFixed(1)) : 0.7);
+          const prof = isLake ? 3.0 : (isRiver ? Number(Math.min(3.5, 0.7 + qFlow / 40).toFixed(1)) : 0.5);
+          const cls = (prof > 1.2 || vel > 1.5) ? 'impeditivo' : (prof > 0.6 ? 'restrictivo' : 'adecuado');
+          state.hydroData.push({
+            id: 'hyd_' + el.id, name: el.tags?.name || (isLake ? 'Laguna' : (isRiver ? 'Río Principal' : 'Quebrada/Canal')),
+            kind: isLake ? 'lake' : 'river', manual: false, vel, prof, cls, coords
+          });
+        }
+      }
+    });
+    renderHydroLayers(); showToast(`${state.hydroData.length} elementos hidrográficos con estimación [V | P].`, 'success');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Cargar Ríos y Lagos (OSM)'; }
+}
+
+function finishHydroManual() {
+  if (state.hydroDraft.length < 2) return showToast('Marca al menos 2 puntos.', 'warn');
+  state.hydroData.push({ id: 'hyd_' + Date.now(), name: `Cauce Manual ${state.hydroData.length + 1}`, kind: 'river', manual: true, vel: 1.2, prof: 1.0, cls: 'restrictivo', coords: [...state.hydroDraft] });
+  state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; }
+  renderHydroLayers(); setTerrainDrawMode('none'); showToast('Cauce manual guardado.', 'success');
+}
+
+function renderHydroLayers() {
+  state.hydroGroup.clearLayers();
+  if (document.getElementById('chkShowHydro').checked) {
+    state.hydroData.forEach((h, idx) => {
+      const col = h.cls === 'impeditivo' ? '#ef4444' : (h.cls === 'restrictivo' ? '#38bdf8' : '#22d3ee');
+      if (h.kind === 'lake') {
+        L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: '#00e5ff', fillOpacity: 0.35 }).bindTooltip(`${h.name} | P:${h.prof}m`).addTo(state.hydroGroup);
+      } else {
+        L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 3.2 }).bindTooltip(`${h.name} | V:${h.vel}m/s P:${h.prof}m`).addTo(state.hydroGroup);
+      }
+      // Mostrar hexágono doctrinal [V | P] en el punto medio (máx 12 para no saturar)
+      if (idx < 12 && h.coords.length > 0) {
+        const mid = h.coords[Math.floor(h.coords.length / 2)];
+        const clsCss = h.cls === 'impeditivo' ? 'imped' : (h.cls === 'restrictivo' ? 'restr' : '');
+        const hexIcon = L.divIcon({
+          className: '',
+          html: `<div class="hydro-hex-wrap" title="Clic para editar V y P"><span class="hydro-hex ${clsCss}">V${h.vel}</span><span class="hydro-hex ${clsCss}">P${h.prof}</span></div>`,
+          iconSize: [74, 20], iconAnchor: [37, 10]
+        });
+        const m = L.marker([mid.lat, mid.lng], { icon: hexIcon }).addTo(state.hydroGroup);
+        m.on('click', () => {
+          const nv = prompt(`Velocidad de corriente (m/s) para ${h.name}:`, h.vel);
+          if (nv === null) return;
+          const np = prompt(`Profundidad (m) para ${h.name}:`, h.prof);
+          if (np === null) return;
+          h.vel = Number(nv) || h.vel;
+          h.prof = Number(np) || h.prof;
+          h.cls = (h.prof > 1.2 || h.vel > 1.5) ? 'impeditivo' : (h.prof > 0.6 ? 'restrictivo' : 'adecuado');
+          renderHydroLayers();
+          showToast(`Actualizado: V=${h.vel} m/s, P=${h.prof} m (${h.cls.toUpperCase()}).`, 'success');
+        });
+      }
+    });
+  }
+  document.getElementById('badgeHydro').textContent = `${state.hydroData.length} elem`;
+}
+function clearHydro() { state.hydroData = []; state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; } renderHydroLayers(); }
+
+// =========================================================================
+// 6. OBRAS DE ARTE (PUENTES, TÚNELES, CANALES, REPRESAS — ME 1-132)
+// =========================================================================
+async function loadObrasOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadObras'); btn.textContent = 'Buscando obras de arte...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+    const q = `[out:json][timeout:16];(way["bridge"="yes"](${bbox});way["tunnel"="yes"](${bbox});way["waterway"~"^(dam|canal)$"](${bbox});node["waterway"="dam"](${bbox});way["railway"~"^(rail|light_rail)$"](${bbox}););out center;`;
+    const data = await fetchOverpass(q);
+    let added = 0;
+    (data.elements || []).forEach(el => {
+      const lat = el.lat || el.center?.lat, lng = el.lon || el.center?.lon;
+      if (!lat || !lng || added >= 40) return;
+      const t = el.tags || {};
+      let kind = 'Puente';
+      if (t.tunnel === 'yes') kind = 'Túnel';
+      else if (t.waterway === 'dam') kind = 'Represa';
+      else if (t.waterway === 'canal') kind = 'Canal';
+      else if (t.railway) kind = 'Vía Férrea';
+      state.obrasData.push({
+        id: 'ob_' + el.id, kind, name: t.name || `${kind} #${state.obrasData.length + 1}`,
+        cap: t.maxweight || 'Por verificar (tn)', ancho: t.width || '-- m', largo: '-- m',
+        material: t.surface || 'Concreto/Acero', obs: 'Detectado en OSM (Clic para completar datos ME 1-132)', lat, lng
+      });
+      added++;
+    });
+    renderObrasLayers();
+    showToast(added ? `Se detectaron ${added} Obras de Arte.` : 'No se encontraron obras en OSM. Puedes agregarlas manualmente.', added ? 'success' : 'warn');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Detectar Obras de Arte (OSM)'; }
+}
+
+function addObraManualAt(lat, lng) {
+  const kind = document.getElementById('selObraKind').value;
+  state.obrasData.push({
+    id: 'ob_' + Date.now(), kind, name: `${kind} Manual ${state.obrasData.length + 1}`,
+    cap: '30 tn', ancho: '6 m', largo: '25 m', material: 'Concreto', obs: 'Ingresado manualmente', lat, lng
+  });
+  renderObrasLayers();
+  setTerrainDrawMode('none');
+  showToast(`${kind} agregado. Haz clic en el marcador para editar su ficha técnica.`, 'success');
+}
+
+function renderObrasLayers() {
+  state.obrasGroup.clearLayers();
+  if (document.getElementById('chkShowObras').checked) {
+    state.obrasData.forEach((ob, idx) => {
+      const icon = L.divIcon({ className: '', html: `<div class="obra-pin">${ob.kind}: ${ob.name.slice(0, 14)}</div>`, iconSize: [110, 20], iconAnchor: [55, 10] });
+      const m = L.marker([ob.lat, ob.lng], { icon }).addTo(state.obrasGroup);
+      m.bindTooltip(`<b>${ob.kind} — ${ob.name}</b><br>Cap: ${ob.cap} | Ancho: ${ob.ancho} | Largo: ${ob.largo}<br>Material: ${ob.material}`);
+      m.on('click', () => openEditObra(idx));
+    });
+  }
+  document.getElementById('badgeObras').textContent = `${state.obrasData.length} obras`;
+}
+
+function openEditObra(idx) {
+  const ob = state.obrasData[idx]; if (!ob) return;
+  document.getElementById('editObraIdx').value = idx;
+  document.getElementById('editObraName').value = ob.name;
+  document.getElementById('editObraCap').value = ob.cap;
+  document.getElementById('editObraAncho').value = ob.ancho;
+  document.getElementById('editObraLargo').value = ob.largo;
+  document.getElementById('editObraMat').value = ob.material;
+  document.getElementById('modalEditObra').classList.remove('hidden');
+}
+
+function clearObras() { state.obrasData = []; renderObrasLayers(); }
+
+// =========================================================================
+// 7. LOCALIDADES (SOMBRADO URBANO AUTOMÁTICO OSM + MANUAL)
+// =========================================================================
+async function loadLocOSM() {
+  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
+  const btn = document.getElementById('btnLoadLoc'); btn.textContent = 'Buscando localidades...';
+  try {
+    const b = state.aoPolygon.getBounds();
+    const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+    const q = `[out:json][timeout:16];(way["landuse"~"^(residential|commercial|industrial|retail)$"](${bbox}););out body;>;out skel qt;`;
+    const data = await fetchOverpass(q);
+    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
+    let added = 0;
+    (data.elements || []).forEach(el => {
+      if (el.type === 'way' && el.nodes && added < 45) {
+        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
+        if (coords.length >= 3) {
+          state.locPolys.push({ id: 'loc_' + el.id, name: el.tags?.name || 'Zona Urbana / Localidad', cls: 'impeditivo', manual: false, coords });
+          added++;
+        }
+      }
+    });
+    renderLocLayers();
+    showToast(added ? `Se sombrearon ${added} áreas urbanas (Impeditivo ME 1-132).` : 'No hay polígonos urbanos en OSM aquí. Puedes trazarlos manualmente.', added ? 'success' : 'warn');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.textContent = 'Detectar Localidades (OSM)'; }
+}
+
+function finishLocPoly() {
+  if (state.locDraft.length < 3) return showToast('Marca al menos 3 puntos.', 'warn');
+  state.locPolys.push({ id: 'loc_' + Date.now(), name: `Localidad Manual ${state.locPolys.length + 1}`, cls: 'impeditivo', manual: true, coords: [...state.locDraft] });
+  state.locDraft = []; if (state.locDraftLayer) { state.terrainMap.removeLayer(state.locDraftLayer); state.locDraftLayer = null; }
+  renderLocLayers(); setTerrainDrawMode('none'); showToast('Localidad agregada.', 'success');
+}
+
+function renderLocLayers() {
+  state.locGroup.clearLayers();
+  if (document.getElementById('chkShowLoc').checked) {
+    state.locPolys.forEach(l => {
+      L.polygon(l.coords.map(p => [p.lat, p.lng]), {
+        color: '#f43f5e', weight: 2, dashArray: '3,3', fillColor: '#e11d48', fillOpacity: 0.32
+      }).bindTooltip(`${l.name} — IMPEDITIVO (ME 1-132)`).addTo(state.locGroup);
+    });
+  }
+  document.getElementById('badgeLoc').textContent = `${state.locPolys.length} zonas`;
+}
+function clearLoc() { state.locPolys = []; state.locDraft = []; if (state.locDraftLayer) { state.terrainMap.removeLayer(state.locDraftLayer); state.locDraftLayer = null; } renderLocLayers(); }
+
+// =========================================================================
+// 8. SISTEMA DE TRANSPORTES (AMPLIADO Y SEPARADO POR TIPO DE VÍA)
+// =========================================================================
+function classifyRoadType(tags) {
+  const hw = tags?.highway || '';
+  const surf = (tags?.surface || '').toLowerCase();
+  if (['path', 'footway', 'bridleway', 'steps'].includes(hw)) return 'camino';
+  if (['track', 'unclassified'].includes(hw) || ['dirt', 'earth', 'ground', 'mud', 'sand'].includes(surf)) return 'trocha';
+  if (['gravel', 'compacted', 'fine_gravel', 'unpaved', 'cobblestone'].includes(surf) || hw === 'service') return 'semiasfaltada';
+  if (['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'living_street'].includes(hw) || ['asphalt', 'paved', 'concrete'].includes(surf)) return 'asfaltada';
+  return 'trocha';
+}
 
 async function loadRoadsOSM() {
   if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
-  const btn = document.getElementById('btnLoadRoads'); btn.textContent = 'Descargando vías...';
+  const btn = document.getElementById('btnLoadRoads'); btn.textContent = 'Descargando red vial completa...';
   try {
     const b = state.aoPolygon.getBounds();
-    const q = `[out:json][timeout:15];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|track)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
+    // Consulta ampliada para incluir calles, caminos, trochas y senderos
+    const q = `[out:json][timeout:18];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track|path|bridleway|footway)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
     const data = await fetchOverpass(q);
     const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
     state.roadsData = state.roadsData.filter(r => r.manual);
@@ -305,80 +783,116 @@ async function loadRoadsOSM() {
       if (el.type === 'way' && el.nodes) {
         const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
         if (coords.length >= 2) {
-          const hw = el.tags?.highway || 'track';
-          const cat = ['motorway', 'trunk', 'primary'].includes(hw) ? 'primary' : (['secondary', 'tertiary'].includes(hw) ? 'secondary' : 'track');
-          state.roadsData.push({ name: el.tags?.name || `Vía (${hw})`, category: cat, manual: false, coords });
+          const rType = classifyRoadType(el.tags);
+          state.roadsData.push({ id: 'rd_' + el.id, name: el.tags?.name || `Vía (${rType})`, roadType: rType, manual: false, coords });
         }
       }
     });
-    renderRoadsLayers(); showToast(`${state.roadsData.length} tramos viales cargados.`, 'success');
+    renderRoadsLayers();
+    showToast(`Red vial cargada: ${state.roadsData.length} tramos clasificados.`, 'success');
   } catch (err) { showToast(err.message, 'error'); }
-  finally { btn.textContent = 'Cargar Vías Tácticas (OSM Ligero)'; }
+  finally { btn.textContent = 'Cargar Red Vial Completa (OSM)'; }
 }
-function addRoadDraftPoint(lat, lng) {
-  state.roadDraft.push({ lat, lng });
-  if (state.roadDraftLayer) state.terrainMap.removeLayer(state.roadDraftLayer);
-  state.roadDraftLayer = L.polyline(state.roadDraft.map(p => [p.lat, p.lng]), { color: '#f59e0b', weight: 3, dashArray: '5,5' }).addTo(state.terrainMap);
-}
+
 function finishRoadManual() {
   if (state.roadDraft.length < 2) return showToast('Marca al menos 2 puntos.', 'warn');
-  state.roadsData.push({ name: `Vía Manual ${state.roadsData.length + 1}`, category: 'primary', manual: true, coords: [...state.roadDraft] });
+  const rType = document.getElementById('selRoadKind').value;
+  state.roadsData.push({ id: 'rd_' + Date.now(), name: `Vía Manual (${rType})`, roadType: rType, manual: true, coords: [...state.roadDraft] });
   state.roadDraft = []; if (state.roadDraftLayer) { state.terrainMap.removeLayer(state.roadDraftLayer); state.roadDraftLayer = null; }
   renderRoadsLayers(); setTerrainDrawMode('none'); showToast('Vía manual guardada.', 'success');
 }
+
 function renderRoadsLayers() {
   state.roadsGroup.clearLayers();
-  if (document.getElementById('chkShowRoads').checked) {
+  const showAll = document.getElementById('chkShowRoads').checked;
+  const fAsf = document.getElementById('chkRoadAsf').checked;
+  const fSemi = document.getElementById('chkRoadSemi').checked;
+  const fTro = document.getElementById('chkRoadTrocha').checked;
+  const fCam = document.getElementById('chkRoadCamino').checked;
+
+  const styles = {
+    asfaltada:     { color: '#f97316', weight: 3.5, opacity: 0.95 },
+    semiasfaltada: { color: '#facc15', weight: 2.5, opacity: 0.9 },
+    trocha:        { color: '#d97706', weight: 2.0, dashArray: '6,4', opacity: 0.85 },
+    camino:        { color: '#fde68a', weight: 1.5, dashArray: '2,4', opacity: 0.8 }
+  };
+
+  if (showAll) {
     state.roadsData.forEach(r => {
-      const style = r.category === 'primary' ? { color: '#f59e0b', weight: 3.5 } : (r.category === 'secondary' ? { color: '#fbbf24', weight: 2.5 } : { color: '#fde68a', weight: 1.8, dashArray: '4,4' });
-      L.polyline(r.coords.map(p => [p.lat, p.lng]), style).bindTooltip(r.name).addTo(state.roadsGroup);
+      if (r.roadType === 'asfaltada' && !fAsf) return;
+      if (r.roadType === 'semiasfaltada' && !fSemi) return;
+      if (r.roadType === 'trocha' && !fTro) return;
+      if (r.roadType === 'camino' && !fCam) return;
+      L.polyline(r.coords.map(p => [p.lat, p.lng]), styles[r.roadType] || styles.trocha)
+        .bindTooltip(`${r.name} [${r.roadType.toUpperCase()}]`).addTo(state.roadsGroup);
     });
   }
   document.getElementById('badgeRoads').textContent = `${state.roadsData.length} tramos`;
 }
 function clearRoads() { state.roadsData = []; state.roadDraft = []; if (state.roadDraftLayer) { state.terrainMap.removeLayer(state.roadDraftLayer); state.roadDraftLayer = null; } renderRoadsLayers(); }
 
-async function loadHydroOSM() {
-  if (state.vertices.length < 3) return showToast('Traza el AO primero.', 'warn');
-  const btn = document.getElementById('btnLoadHydro'); btn.textContent = 'Descargando ríos...';
-  try {
-    const b = state.aoPolygon.getBounds();
-    const q = `[out:json][timeout:15];(way["waterway"~"^(river|stream|canal)$"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});way["natural"="water"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out body;>;out skel qt;`;
-    const data = await fetchOverpass(q);
-    const nodes = {}; (data.elements || []).forEach(el => { if (el.type === 'node') nodes[el.id] = { lat: el.lat, lng: el.lon }; });
-    state.hydroData = state.hydroData.filter(h => h.manual);
-    (data.elements || []).forEach(el => {
-      if (el.type === 'way' && el.nodes) {
-        const coords = el.nodes.map(id => nodes[id]).filter(Boolean);
-        if (coords.length >= 2) {
-          const kind = el.tags?.natural === 'water' ? 'lake' : 'river';
-          state.hydroData.push({ name: el.tags?.name || (kind === 'lake' ? 'Laguna' : 'Río/Quebrada'), kind, manual: false, coords });
-        }
+// =========================================================================
+// 9. EFECTOS DE LAS CCMM SOBRE EL TERRENO (FIG. 4.7 ME 1-132)
+// =========================================================================
+function calcCcmmEffectsOnTerrain() {
+  if (!state.dem) return showToast('Analiza primero el Relieve (DEM) para detectar zonas bajas inundables.', 'warn');
+  const { width: W, height: H, bounds, elev, slope } = state.dem;
+  const minE = state.reliefStats ? state.reliefStats.minE : 0;
+  const rain7 = state.ccmmData.rain7 || 3.8;
+  const step = Math.max(8, Math.floor(Math.min(W, H) / 14));
+  let added = 0;
+
+  for (let y = step; y < H - step; y += step) {
+    const lat = bounds.north - (y / H) * (bounds.north - bounds.south);
+    for (let x = step; x < W - step; x += step) {
+      const lng = bounds.west + (x / W) * (bounds.east - bounds.west);
+      if (!pointInPolygon(lat, lng, state.vertices)) continue;
+      const e = elev[y * W + x], s = slope[y * W + x];
+      // Zonas muy bajas y planas = propensas a inundación (Impeditivo) o enlodamiento (Restrictivo)
+      if (s < 8 && (e - minE) < 45 && added < 10) {
+        const isFlood = (e - minE) < 20 || rain7 > 15;
+        const dLat = 0.0022, dLng = 0.0022;
+        state.ccmmFxPolys.push({
+          id: 'fx_' + Date.now() + '_' + added,
+          kind: isFlood ? 'inundada' : 'afectada',
+          name: isFlood ? 'Área Inundable / Crecida (Impeditivo)' : 'Área Enlodamiento por Lluvia (Restrictivo)',
+          manual: false,
+          coords: [
+            { lat: lat + dLat, lng: lng - dLng }, { lat: lat + dLat, lng: lng + dLng },
+            { lat: lat - dLat, lng: lng + dLng }, { lat: lat - dLat, lng: lng - dLng }
+          ]
+        });
+        added++;
       }
-    });
-    renderHydroLayers(); showToast(`${state.hydroData.length} elementos hidrográficos cargados.`, 'success');
-  } catch (err) { showToast(err.message, 'error'); }
-  finally { btn.textContent = 'Cargar Ríos y Lagos (OSM)'; }
+    }
+  }
+  renderCcmmFxLayers();
+  showToast(added ? `Se identificaron ${added} zonas afectadas por CCMM (DEM + lluvia ${rain7} mm).` : 'No se detectaron zonas bajas inundables en el DEM.', added ? 'success' : 'warn');
 }
-function addHydroDraftPoint(lat, lng) {
-  state.hydroDraft.push({ lat, lng });
-  if (state.hydroDraftLayer) state.terrainMap.removeLayer(state.hydroDraftLayer);
-  state.hydroDraftLayer = L.polyline(state.hydroDraft.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 3, dashArray: '5,5' }).addTo(state.terrainMap);
+
+function finishCcmmFxPoly() {
+  if (state.ccmmFxDraft.length < 3) return showToast('Marca al menos 3 puntos.', 'warn');
+  const kind = document.getElementById('selCcmmFxKind').value;
+  state.ccmmFxPolys.push({
+    id: 'fx_' + Date.now(), kind,
+    name: kind === 'inundada' ? 'Área Inundada Manual (Impeditivo)' : 'Área Afectada Manual (Restrictivo)',
+    manual: true, coords: [...state.ccmmFxDraft]
+  });
+  state.ccmmFxDraft = []; if (state.ccmmFxDraftLayer) { state.terrainMap.removeLayer(state.ccmmFxDraftLayer); state.ccmmFxDraftLayer = null; }
+  renderCcmmFxLayers(); setTerrainDrawMode('none'); showToast('Zona de efecto CCMM guardada.', 'success');
 }
-function finishHydroManual() {
-  if (state.hydroDraft.length < 2) return showToast('Marca al menos 2 puntos.', 'warn');
-  state.hydroData.push({ name: `Cauce Manual ${state.hydroData.length + 1}`, kind: 'river', manual: true, coords: [...state.hydroDraft] });
-  state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; }
-  renderHydroLayers(); setTerrainDrawMode('none'); showToast('Cauce manual guardado.', 'success');
-}
-function renderHydroLayers() {
-  state.hydroGroup.clearLayers();
-  if (document.getElementById('chkShowHydro').checked) {
-    state.hydroData.forEach(h => {
-      if (h.kind === 'lake') L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 2, fillColor: '#00e5ff', fillOpacity: 0.35 }).bindTooltip(h.name).addTo(state.hydroGroup);
-      else L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 3 }).bindTooltip(h.name).addTo(state.hydroGroup);
+
+function renderCcmmFxLayers() {
+  state.ccmmFxGroup.clearLayers();
+  if (document.getElementById('chkShowCcmmFx').checked) {
+    state.ccmmFxPolys.forEach(fx => {
+      const isInund = fx.kind === 'inundada';
+      L.polygon(fx.coords.map(p => [p.lat, p.lng]), {
+        color: isInund ? '#ef4444' : '#3b82f6', weight: 2, dashArray: isInund ? '' : '5,4',
+        fillColor: isInund ? '#dc2626' : '#2563eb', fillOpacity: 0.32
+      }).bindTooltip(fx.name).addTo(state.ccmmFxGroup);
     });
   }
-  document.getElementById('badgeHydro').textContent = `${state.hydroData.length} elem`;
+  document.getElementById('badgeCcmmFx').textContent = `${state.ccmmFxPolys.length} zonas`;
 }
-function clearHydro() { state.hydroData = []; state.hydroDraft = []; if (state.hydroDraftLayer) { state.terrainMap.removeLayer(state.hydroDraftLayer); state.hydroDraftLayer = null; } renderHydroLayers(); }
+function clearCcmmFx() { state.ccmmFxPolys = []; state.ccmmFxDraft = []; if (state.ccmmFxDraftLayer) { state.terrainMap.removeLayer(state.ccmmFxDraftLayer); state.ccmmFxDraftLayer = null; } renderCcmmFxLayers(); }

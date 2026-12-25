@@ -1,23 +1,14 @@
-# VARIABLES DE LA MISIÓN — Plataforma Táctica GIS (ME 1-132 / ME 30-32)
+# VARIABLES DE LA MISIÓN (v5 Modular) — ME 1-132 / ME 30-32
 
-Aplicación web modular para el análisis del **Terreno**, evaluación de **Condiciones Meteorológicas (CCMM)** y confección del **Calco Modificado de Obstáculos Combinados (COC/CMOC)**.
+Plataforma táctica GIS modular organizada según los **9 Factores del Terreno del ME 1-132 (PICB)**, **Condiciones Meteorológicas (CCMM)** y **COC / CMOC**.
 
-## Estructura del Proyecto
-```text
-├── index.html          # Estructura principal (Portada y 3 interfaces)
-├── README.md           # Documentación del repositorio
-├── css/
-│   └── styles.css      # Estilos tácticos, retícula y controles Leaflet oscuros
-└── js/
-    ├── config.js       # Estado global, umbrales ME 1-132, UTM y utilidades
-    ├── terreno.js      # AO, motor DEM (Horn), Vegetación, Vías e Hidrografía
-    ├── ccmm.js         # Open-Meteo, GloFAS, Tema Base, Tabla 24h y Semáforo
-    ├── cmoc.js         # Corredores dinámicos, DDAA, Tiro/Zonas de Muerte y PC
-    ├── export.js       # Exportadores KMZ (por capas y carpetas), PDF y JSON
-    └── app.js          # Navegación de pestañas y enlaces de eventos
-```
-
-## Despliegue en GitHub Pages
-1. Sube **el contenido interno** de esta carpeta (`index.html`, `README.md`, `css/` y `js/`) a la raíz de tu repositorio en GitHub.
-2. Verifica en **Settings → Pages** que esté seleccionada la rama `main` y la carpeta `/ (root)`.
-3. Espera ~1 minuto y recarga con `Ctrl + Shift + R`.
+## Novedades v5 (Interfaz 1: Terreno)
+1. **Área de Operaciones (AO):** Lat/Lon Decimal predeterminado + selector **GMS, UTM y MGRS**, y **Trazado Libre (mano alzada)** para límites curvos.
+2. **Relieve (ME 1-132):** Achurado fino y exportación **KMZ separada en 3 subcarpetas** (*Adecuado, Restrictivo, Impeditivo*).
+3. **Vegetación:** Detección automática (**OSM** + **Satelital por verdor**) + trazado manual editable por tipo y clasificación.
+4. **Naturaleza del Suelo:** Estimación automática (**SoilGrids**) + tabla completa ME 1-132 (resistencia en Kg/cm²).
+5. **Hidrografía:** Ríos/lagos OSM + **hexágonos doctrinales `[V | P]` editables** (Fig. 4.5).
+6. **Obras de Arte:** Detección automática OSM (Puentes, Túneles, Canales, Represas) + ficha técnica editable.
+7. **Localidades:** Sombreado urbano automático OSM (Impeditivo) + trazado manual.
+8. **Sistema de Transportes:** Consulta OSM ampliada y separada en **Asfaltada, Semiasfaltada, Trocha y Camino/Sendero** (también en subcarpetas KMZ).
+9. **Efectos CCMM sobre el Terreno:** Detección automática DEM + lluvia acumulada (Áreas Inundadas / Enlodadas) + trazado manual.

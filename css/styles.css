@@ -145,3 +145,29 @@
       background: rgba(9, 14, 26, 0.96) !important; color: #e2e8f0 !important;
       border: 1px solid rgba(148, 163, 184, 0.2);
     }
+
+
+/* Hexágonos doctrinales de Hidrografía (ME 1-132 Fig. 4.5) */
+.hydro-hex-wrap {
+  display: inline-flex; align-items: center; gap: 2px;
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,0.75));
+  cursor: pointer;
+}
+.hydro-hex {
+  background: #090e1a; color: #e0f2fe; border: 1.5px solid #38bdf8;
+  padding: 2px 6px; font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px; font-weight: 700; white-space: nowrap;
+  clip-path: polygon(12% 0%, 88% 0%, 100% 50%, 88% 100%, 12% 100%, 0% 50%);
+}
+.hydro-hex.imped { border-color: #ef4444; color: #fecaca; }
+.hydro-hex.restr { border-color: #f59e0b; color: #fde68a; }
+
+/* Marcador de Obras de Arte */
+.obra-pin {
+  display: flex; align-items: center; justify-content: center;
+  padding: 2px 6px; border-radius: 5px;
+  background: rgba(9, 14, 26, 0.94); border: 1.5px solid #a855f7;
+  color: #f3e8ff; font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px; font-weight: 700; white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0,0,0,0.7); cursor: pointer;
+}
