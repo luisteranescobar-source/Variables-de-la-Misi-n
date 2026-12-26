@@ -464,98 +464,189 @@ function renderPeaksAndRidges() {
   });
 }
 
-// Cálculo real de Línea de Vista (Viewshed 360°) sobre el DEM
-function computeViewshedPolygon(lat, lng, radiusM) {
-  const numRays = 72;
-  const pts = [];
-  const s0 = sampleDEMAt(lat, lng);
-  if (!state.dem || !s0) {
-    // Sin DEM: círculo estándar
-    for (let i = 0; i < numRays; i++) {
-      const a = (i / numRays) * Math.PI * 2;
-      const p = offsetLatLngM(lat, lng, Math.sin(a) * radiusM, Math.cos(a) * radiusM);
-      pts.push([p.lat, p.lng]);
+// =========================================================================
+// MOTOR DE LÍNEA DE VISTA REAL (VIEWSHED PÍXEL A PÍXEL SOBRE DEM) — v9
+// =========================================================================
+// Verifica si el punto (tLat, tLng) es visible desde (oLat, oLng) sobre el DEM.
+// Incluye altura de observador (hObsAdd), altura de blanco (hTgtAdd) y tolerancia
+// vertical (clearanceM) para evitar falsos bloqueos por ruido del DEM (~30m) en valles planos.
+function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM = 4.0) {
+  if (distM < 80) return true;
+  // Paso adaptativo (~60-80m por muestra, mínimo 10, máximo 50 pasos)
+  const steps = Math.min(50, Math.max(10, Math.floor(distM / 75)));
+  const dLat = tLat - oLat;
+  const dLng = tLng - oLng;
+  const dH = hTgt - hObs;
+
+  for (let k = 1; k < steps; k++) {
+    const frac = k / steps;
+    const mLat = oLat + dLat * frac;
+    const mLng = oLng + dLng * frac;
+    const sMid = sampleDEMAt(mLat, mLng);
+    if (!sMid) continue;
+    // Altura esperada de la línea de mira en este punto intermedio
+    const losElev = hObs + dH * frac;
+    // Solo bloquea si el terreno intermedio supera la línea de mira por encima del margen de ruido
+    if (sMid.elev > losElev + clearanceM) {
+      return false;
     }
-    return pts;
+  }
+  return true;
+}
+
+// Genera una máscara binaria (Uint8Array: 1=visible, 0=oculto, 255=fuera de rango/AO)
+// sobre el bounding box local de la circunferencia (o del AO para abrigos)
+function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
+  const { hObsAdd = 2.5, hTgtAdd = 1.8, clearanceM = 4.5, gridMax = 220, clipToAO = false } = opts;
+  const s0 = sampleDEMAt(oLat, oLng);
+  const dLat = radiusM / 111320;
+  const dLng = radiusM / (111320 * Math.cos(oLat * Math.PI / 180));
+
+  let north = oLat + dLat, south = oLat - dLat, east = oLng + dLng, west = oLng - dLng;
+  if (clipToAO && state.dem) {
+    north = Math.min(north, state.dem.bounds.north);
+    south = Math.max(south, state.dem.bounds.south);
+    east  = Math.min(east,  state.dem.bounds.east);
+    west  = Math.max(west,  state.dem.bounds.west);
   }
 
-  const hObs = s0.elev + 2.5; // altura observador/arma +2.5m
-  const steps = 45;
-  const stepDist = radiusM / steps;
+  const aspect = ((east - west) * Math.cos(oLat * Math.PI / 180)) / (north - south || 1e-6);
+  const outW = aspect >= 1 ? gridMax : Math.max(40, Math.round(gridMax * aspect));
+  const outH = aspect >= 1 ? Math.max(40, Math.round(gridMax / aspect)) : gridMax;
 
-  for (let i = 0; i < numRays; i++) {
-    const a = (i / numRays) * Math.PI * 2;
-    const sinA = Math.sin(a), cosA = Math.cos(a);
-    let maxSlopeAngle = -Infinity;
-    let reachedDist = stepDist;
+  const mask = new Uint8Array(outW * outH);
+  mask.fill(255); // fuera de rango
 
-    for (let k = 1; k <= steps; k++) {
-      const d = k * stepDist;
-      const p = offsetLatLngM(lat, lng, sinA * d, cosA * d);
-      const s = sampleDEMAt(p.lat, p.lng);
-      if (!s) { reachedDist = d; break; }
-      const angle = (s.elev - hObs) / d;
-      if (angle >= maxSlopeAngle - 0.002) {
-        maxSlopeAngle = Math.max(maxSlopeAngle, angle);
-        reachedDist = d;
-      } else {
-        // Bloqueado por una elevación anterior: cortamos el rayo aquí
-        break;
+  const hasDem = Boolean(state.dem && s0);
+  const hObs = hasDem ? (s0.elev + hObsAdd) : 0;
+
+  for (let py = 0; py < outH; py++) {
+    const lat = north - (py / (outH - 1)) * (north - south);
+    for (let px = 0; px < outW; px++) {
+      const lng = west + (px / (outW - 1)) * (east - west);
+      const dist = haversineM(oLat, oLng, lat, lng);
+      if (dist > radiusM) continue;
+      if (clipToAO && state.vertices.length >= 3 && !pointInPolygon(lat, lng, state.vertices)) continue;
+
+      if (!hasDem) {
+        mask[py * outW + px] = 1;
+        continue;
       }
+      const sTgt = sampleDEMAt(lat, lng);
+      if (!sTgt) {
+        mask[py * outW + px] = 1;
+        continue;
+      }
+      const vis = isPointVisibleDEM(oLat, oLng, hObs, lat, lng, sTgt.elev + hTgtAdd, dist, clearanceM);
+      mask[py * outW + px] = vis ? 1 : 0;
     }
-    const endPt = offsetLatLngM(lat, lng, sinA * reachedDist, cosA * reachedDist);
-    pts.push([endPt.lat, endPt.lng]);
   }
-  return pts;
+
+  return { width: outW, height: outH, bounds: { north, south, east, west }, mask };
+}
+
+function buildMaskOverlayData(grid, rgb, alphaVal, targetMaskVal = 1) {
+  const { width, height, mask } = grid;
+  const c = document.createElement('canvas'); c.width = width; c.height = height;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(width, height);
+  const d = img.data;
+
+  // Pre-llenar RGB con alpha 0 para evitar halos negros en Google Earth
+  for (let i = 0; i < width * height; i++) {
+    const p = i * 4;
+    d[p] = rgb[0]; d[p + 1] = rgb[1]; d[p + 2] = rgb[2];
+    d[p + 3] = (mask[i] === targetMaskVal) ? alphaVal : 0;
+  }
+  ctx.putImageData(img, 0, 0);
+  return { dataUrl: c.toDataURL('image/png'), rgba: new Uint8Array(d), width, height, bounds: grid.bounds };
 }
 
 function placeFireViewshed(lat, lng) {
   const sel = document.getElementById('selWeapon').value;
   const radiusM = sel === 'custom' ? Math.max(100, Number(document.getElementById('inCustomRadius').value) || 1000) : Number(sel);
   const label = sel === 'custom' ? `Alcance ${radiusM}m` : document.getElementById('selWeapon').selectedOptions[0].text;
-  const polyCoords = computeViewshedPolygon(lat, lng, radiusM);
+
+  const grid = computeViewshedGrid(lat, lng, radiusM, { hObsAdd: 2.5, hTgtAdd: 1.8, clearanceM: 4.5, gridMax: 180, clipToAO: false });
+  const rgb = state.cmocSide === 'blue' ? [56, 189, 248] : [248, 113, 113];
+  const overlay = buildMaskOverlayData(grid, rgb, 125, 1);
 
   state.fireItems.push({
     id: 'ct_' + Date.now(),
     name: label,
     side: state.cmocSide,
     lat, lng, radiusM,
-    polyCoords
+    grid,
+    overlay
   });
   computeKillZones();
   renderFireAndKillZones();
-  showToast(`Campo de Tiro / Observación calculado con relieve DEM (${radiusM} m).`, 'success');
+  showToast(`Alcance real DEM calculado (${radiusM} m).`, 'success');
 }
 
-function pointInLatLngArray(lat, lng, arr) {
-  let inside = false;
-  for (let i = 0, j = arr.length - 1; i < arr.length; j = i++) {
-    const yi = arr[i][0], xi = arr[i][1], yj = arr[j][0], xj = arr[j][1];
-    const intersect = ((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
+// Calcula Zonas de Muerte reales por superposición de píxeles visibles de 2+ campos de tiro
 function computeKillZones() {
   state.killZones = [];
-  for (let i = 0; i < state.fireItems.length; i++) {
-    for (let j = i + 1; j < state.fireItems.length; j++) {
-      const a = state.fireItems[i], b = state.fireItems[j];
-      if (!a.polyCoords || !b.polyCoords) continue;
-      if (haversineM(a.lat, a.lng, b.lat, b.lng) > a.radiusM + b.radiusM) continue;
+  if (state.fireItems.length < 2) return;
 
-      const pts = [];
-      a.polyCoords.forEach(p => { if (pointInLatLngArray(p[0], p[1], b.polyCoords)) pts.push(p); });
-      b.polyCoords.forEach(p => { if (pointInLatLngArray(p[0], p[1], a.polyCoords)) pts.push(p); });
+  // Calcular bounding box común de todos los campos de tiro
+  let north = -90, south = 90, east = -180, west = 180;
+  state.fireItems.forEach(f => {
+    if (!f.grid) return;
+    const b = f.grid.bounds;
+    if (b.north > north) north = b.north;
+    if (b.south < south) south = b.south;
+    if (b.east  > east)  east  = b.east;
+    if (b.west  < west)  west  = b.west;
+  });
+  if (north <= south || east <= west) return;
 
-      if (pts.length >= 3) {
-        const cLat = pts.reduce((s, p) => s + p[0], 0) / pts.length;
-        const cLng = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-        pts.sort((p1, p2) => Math.atan2(p1[0] - cLat, p1[1] - cLng) - Math.atan2(p2[0] - cLat, p2[1] - cLng));
-        state.killZones.push({ id: `zm_${i}_${j}`, center: [cLat, cLng], coords: pts });
+  const outW = 200, outH = 200;
+  const c = document.createElement('canvas'); c.width = outW; c.height = outH;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(outW, outH);
+  const d = img.data;
+
+  let hitCount = 0, sumLat = 0, sumLng = 0;
+  for (let py = 0; py < outH; py++) {
+    const lat = north - (py / (outH - 1)) * (north - south);
+    for (let px = 0; px < outW; px++) {
+      const lng = west + (px / (outW - 1)) * (east - west);
+      let visCnt = 0;
+      for (const f of state.fireItems) {
+        const g = f.grid;
+        if (!g) continue;
+        const b = g.bounds;
+        if (lat > b.north || lat < b.south || lng < b.west || lng > b.east) continue;
+        const gx = Math.min(g.width - 1, Math.max(0, Math.floor((lng - b.west) / (b.east - b.west) * (g.width - 1))));
+        const gy = Math.min(g.height - 1, Math.max(0, Math.floor((b.north - lat) / (b.north - b.south) * (g.height - 1))));
+        if (g.mask[gy * g.width + gx] === 1) {
+          visCnt++;
+          if (visCnt >= 2) break;
+        }
+      }
+      const p = (py * outW + px) * 4;
+      d[p] = 220; d[p + 1] = 38; d[p + 2] = 38;
+      if (visCnt >= 2) {
+        d[p + 3] = 175;
+        hitCount++; sumLat += lat; sumLng += lng;
+      } else {
+        d[p + 3] = 0;
       }
     }
+  }
+
+  if (hitCount > 8) {
+    ctx.putImageData(img, 0, 0);
+    state.killZones.push({
+      id: 'zm_combined',
+      center: [sumLat / hitCount, sumLng / hitCount],
+      bounds: { north, south, east, west },
+      width: outW,
+      height: outH,
+      dataUrl: c.toDataURL('image/png'),
+      rgba: new Uint8Array(d)
+    });
   }
 }
 
@@ -567,17 +658,45 @@ function renderFireAndKillZones() {
   state.fireItems.forEach((f, idx) => {
     const col = f.side === 'blue' ? '#38bdf8' : '#f87171';
     const delFn = () => { state.fireItems.splice(idx, 1); computeKillZones(); renderFireAndKillZones(); };
-    const poly = L.polygon(f.polyCoords, { color: col, weight: 2, dashArray: '5,4', fillColor: col, fillOpacity: 0.18 })
-      .bindTooltip(`${f.name} — Alcance real DEM (Clic der. borrar)`).addTo(state.cmocGroups.fire);
-    attachCmocEraser(poly, delFn, f.name);
 
-    const originPin = L.circleMarker([f.lat, f.lng], { radius: 5, color: '#fff', fillColor: col, fillOpacity: 1 }).addTo(state.cmocGroups.fire);
+    // 1. Circunferencia punteada de alcance máximo nominal
+    const ring = L.circle([f.lat, f.lng], {
+      radius: f.radiusM, color: col, weight: 1.8, dashArray: '6,5', fillOpacity: 0.0
+    }).bindTooltip(`${f.name} — Rango máx: ${f.radiusM} m (Clic der. borrar)`).addTo(state.cmocGroups.fire);
+    attachCmocEraser(ring, delFn, f.name);
+
+    // 2. Sombreado real solo donde hay línea de vista/tiro
+    if (f.overlay && f.overlay.dataUrl) {
+      const b = f.overlay.bounds;
+      L.imageOverlay(f.overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.85, interactive: false }).addTo(state.cmocGroups.fire);
+    }
+
+    // 3. Punto origen arrastrable (recalcula al moverlo)
+    const originPin = L.marker([f.lat, f.lng], {
+      draggable: true,
+      icon: L.divIcon({
+        className: '',
+        html: `<div style="width:14px;height:14px;border-radius:50%;background:${col};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.8);cursor:grab;"></div>`,
+        iconSize: [14, 14], iconAnchor: [7, 7]
+      })
+    }).bindTooltip(`${f.name} (Arrastra para mover o clic der. para borrar)`).addTo(state.cmocGroups.fire);
     attachCmocEraser(originPin, delFn, f.name);
+    originPin.on('dragend', (ev) => {
+      const pos = ev.target.getLatLng();
+      f.lat = pos.lat; f.lng = pos.lng;
+      const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 2.5, hTgtAdd: 1.8, clearanceM: 4.5, gridMax: 180, clipToAO: false });
+      const rgb = f.side === 'blue' ? [56, 189, 248] : [248, 113, 113];
+      f.grid = grid;
+      f.overlay = buildMaskOverlayData(grid, rgb, 125, 1);
+      computeKillZones();
+      renderFireAndKillZones();
+    });
   });
 
-  state.killZones.forEach((z, idx) => {
-    L.polygon(z.coords, { color: '#ef4444', weight: 2.5, fillColor: '#dc2626', fillOpacity: 0.45 })
-      .bindTooltip(`ZONA DE MUERTE #${idx + 1}`).addTo(state.cmocGroups.kill);
+  // Zonas de Muerte reales
+  state.killZones.forEach((z) => {
+    const b = z.bounds;
+    L.imageOverlay(z.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.88, interactive: false }).addTo(state.cmocGroups.kill);
     L.marker(z.center, {
       icon: L.divIcon({
         className: '',
@@ -590,79 +709,35 @@ function renderFireAndKillZones() {
 }
 
 // =========================================================================
-// 3. CUBIERTAS Y ABRIGOS (ABRIGOS POR LÍNEA DE VISTA INVERTIDA + VEGETACIÓN)
+// 3. CUBIERTAS Y ABRIGOS (ABRIGOS POR LÍNEA DE VISTA INVERTIDA PRECISA + VEGETACIÓN)
 // =========================================================================
 function placeShelterOrigin(lat, lng) {
   if (!state.dem) return showToast('Primero ejecuta "Analizar Relieve (DEM)" en la pestaña Terreno.', 'warn');
   const radiusM = Math.max(500, Number(document.getElementById('inShelterRadius')?.value) || 5000);
   state.shelterOrigin = { lat, lng, radiusM };
   computeInvertedShelterOverlay();
-  showToast(`Abrigos calculados (zonas ocultas fuera de la vista desde el punto en ${radiusM} m).`, 'success');
+  showToast(`Abrigos calculados (solo zonas realmente ocultas detrás de elevaciones en ${radiusM} m).`, 'success');
 }
 
 function computeInvertedShelterOverlay() {
   if (!state.cmocGroups || !state.dem || !state.shelterOrigin) return;
   state.cmocGroups.shelter.clearLayers();
   const { lat: oLat, lng: oLng, radiusM } = state.shelterOrigin;
-  const { width: W, height: H, bounds } = state.dem;
-  const s0 = sampleDEMAt(oLat, oLng);
-  if (!s0) return;
-  const hObs = s0.elev + 3.0;
 
-  // Grilla de cálculo rápido (240px) para abrigos (espacios muertos)
-  const aspect = W / H;
-  const outW = aspect >= 1 ? 260 : Math.round(260 * aspect);
-  const outH = aspect >= 1 ? Math.round(260 / aspect) : 260;
+  // Usa el mismo motor viewshed de alta precisión con tolerancia de ruido en valles (clearanceM = 5.0m)
+  const grid = computeViewshedGrid(oLat, oLng, radiusM, {
+    hObsAdd: 3.0, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 240, clipToAO: true
+  });
 
-  const c = document.createElement('canvas'); c.width = outW; c.height = outH;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(outW, outH);
-  const d = img.data;
+  // Pintar SOLO los píxeles con mask === 0 (ocultos detrás de una elevación real = ABRIGO)
+  const overlay = buildMaskOverlayData(grid, [20, 184, 166], 145, 0);
+  state.shelterRaw = { width: overlay.width, height: overlay.height, rgba: overlay.rgba, bounds: overlay.bounds };
 
-  // Pre-llenar RGB teal (#14b8a6) con alpha 0 (cero halos negros)
-  for (let i = 0; i < outW * outH; i++) {
-    const p = i * 4; d[p] = 20; d[p+1] = 184; d[p+2] = 166; d[p+3] = 0;
-  }
+  const b = overlay.bounds;
+  L.imageOverlay(overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.78, interactive: false }).addTo(state.cmocGroups.shelter);
 
-  for (let py = 0; py < outH; py++) {
-    const lat = bounds.north - (py / (outH - 1)) * (bounds.north - bounds.south);
-    for (let px = 0; px < outW; px++) {
-      const lng = bounds.west + (px / (outW - 1)) * (bounds.east - bounds.west);
-      if (!pointInPolygon(lat, lng, state.vertices)) continue;
-      const dist = haversineM(oLat, oLng, lat, lng);
-      if (dist > radiusM || dist < 60) continue;
-
-      const sTgt = sampleDEMAt(lat, lng);
-      if (!sTgt) continue;
-      const targetAngle = (sTgt.elev - hObs) / dist;
-
-      // Muestrear 14 puntos intermedios entre el observador y el objetivo
-      let hidden = false;
-      for (let k = 1; k <= 14; k++) {
-        const frac = k / 15;
-        const mLat = oLat + (lat - oLat) * frac;
-        const mLng = oLng + (lng - oLng) * frac;
-        const sMid = sampleDEMAt(mLat, mLng);
-        if (sMid && ((sMid.elev - hObs) / (dist * frac)) > targetAngle + 0.002) {
-          hidden = true;
-          break;
-        }
-      }
-      if (hidden) {
-        const p = (py * outW + px) * 4;
-        d[p+3] = 135; // Pintar como ABRIGO (espacio muerto / desenfilado)
-      }
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  const dataUrl = c.toDataURL('image/png');
-  state.shelterRaw = { width: outW, height: outH, rgba: new Uint8Array(d) };
-
-  L.imageOverlay(dataUrl, [[bounds.south, bounds.west], [bounds.north, bounds.east]], { opacity: 0.72 }).addTo(state.cmocGroups.shelter);
-
-  // Circunferencia de referencia del alcance visual y marcador arrastrable
-  L.circle([oLat, oLng], { radius: radiusM, color: '#14b8a6', weight: 1.5, dashArray: '6,6', fillOpacity: 0.02 }).addTo(state.cmocGroups.shelter);
+  // Circunferencia de alcance visual y marcador arrastrable
+  L.circle([oLat, oLng], { radius: radiusM, color: '#14b8a6', weight: 1.5, dashArray: '6,6', fillOpacity: 0.0 }).addTo(state.cmocGroups.shelter);
   const obsPin = L.marker([oLat, oLng], {
     draggable: true,
     icon: L.divIcon({
@@ -671,7 +746,7 @@ function computeInvertedShelterOverlay() {
       iconSize: [120, 22], iconAnchor: [60, 11]
     })
   }).addTo(state.cmocGroups.shelter);
-  obsPin.bindTooltip('Arrastra este punto para recalcular automáticamente las zonas de Abrigo (ocultas al fuego/vista).');
+  obsPin.bindTooltip('Arrastra este punto para recalcular las zonas de Abrigo (desenfiladas tras elevaciones).');
   obsPin.on('dragend', (ev) => {
     const pos = ev.target.getLatLng();
     state.shelterOrigin.lat = pos.lat;

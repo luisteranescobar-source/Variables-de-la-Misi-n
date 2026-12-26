@@ -154,6 +154,16 @@ async function downloadKMZ(filename, foldersXml, includeSplitRelief = false, inc
   if (includeShelterImg && state.shelterRaw && state.shelterRaw.rgba) {
     zip.file('files/abrigos_cmoc.png', await encodeRawRGBAtoPNG(state.shelterRaw.width, state.shelterRaw.height, state.shelterRaw.rgba));
   }
+  if (foldersXml.includes('files/tiro_')) {
+    for (let i = 0; i < state.fireItems.length; i++) {
+      const ov = state.fireItems[i].overlay;
+      if (ov && ov.rgba) zip.file(`files/tiro_${i}.png`, await encodeRawRGBAtoPNG(ov.width, ov.height, ov.rgba));
+    }
+  }
+  if (foldersXml.includes('files/zm_combined.png') && state.killZones[0]?.rgba) {
+    const z = state.killZones[0];
+    zip.file('files/zm_combined.png', await encodeRawRGBAtoPNG(z.width, z.height, z.rgba));
+  }
 
   const blob = await zip.generateAsync({ type: 'blob' });
   const a = document.createElement('a');
@@ -263,19 +273,22 @@ const kmlFire = () => {
     ).join('')}</Folder>`;
   }
   if (state.fireItems.length) {
-    xml += `<Folder><name>Observación y Campos de Tiro (Viewshed DEM)</name>${state.fireItems.map(f =>
-      `<Placemark><name>${escXml(f.name)}</name><styleUrl>#${f.side}Style</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(f.polyCoords || [], true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`
-    ).join('')}</Folder>`;
+    xml += `<Folder><name>Observación y Campos de Tiro (Viewshed DEM)</name>${state.fireItems.map((f, i) => {
+      const b = f.overlay?.bounds;
+      const ovXml = b ? `<GroundOverlay><name>${escXml(f.name)} (Área Visible)</name><Icon><href>files/tiro_${i}.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>` : '';
+      const ringXml = `<Placemark><name>${escXml(f.name)} (Rango ${f.radiusM}m)</name><styleUrl>#${f.side}Style</styleUrl><LineString><coordinates>${circleToKmlCoords(f.lat, f.lng, f.radiusM)}</coordinates></LineString></Placemark>`;
+      return ovXml + ringXml;
+    }).join('')}</Folder>`;
   }
   return xml;
 };
 
-const kmlKill = () => !state.killZones.length ? '' : `<Folder><name>Zonas de Muerte</name>${state.killZones.map((z, i) => `<Placemark><name>Zona de Muerte ${i + 1}</name><styleUrl>#killStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(z.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('')}</Folder>`;
+const kmlKill = () => !state.killZones.length ? '' : `<Folder><name>Zonas de Muerte</name>${state.killZones.map(z => `<GroundOverlay><name>Zonas de Muerte (Intersección Real)</name><Icon><href>files/zm_combined.png</href></Icon><LatLonBox><north>${z.bounds.north}</north><south>${z.bounds.south}</south><east>${z.bounds.east}</east><west>${z.bounds.west}</west></LatLonBox></GroundOverlay>`).join('')}</Folder>`;
 
 const kmlCover = () => {
   let sub = '';
   if (state.shelterRaw && state.dem) {
-    const b = state.dem.bounds;
+    const b = state.shelterRaw.bounds || state.dem.bounds;
     sub += `<GroundOverlay><name>Abrigos (Espacios Muertos DEM)</name><Icon><href>files/abrigos_cmoc.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>`;
   }
   sub += state.coverItems.map(c => {
