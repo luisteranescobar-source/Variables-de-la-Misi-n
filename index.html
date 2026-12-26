@@ -675,57 +675,112 @@
             </div>
           </div>
 
+          <div id="visHoverInfo" class="bg-obsidian-950/90 border border-slate-800 rounded-lg px-3 py-1.5 text-[11px] font-mono-tac text-sky-300">
+            Pasa el cursor sobre cualquier bloque horario (1800–1700) para ver el motivo exacto de la visibilidad.
+          </div>
           <div id="visTableContainer" class="w-full overflow-x-auto bg-obsidian-950 border border-slate-800 rounded-xl p-3"></div>
         </div>
 
         <!-- Tarjetas Telemetría + Mapa CCMM -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="lg:col-span-5 space-y-3">
+            <!-- Tarjeta 1: Nubosidad y Visibilidad (Editable) -->
             <div class="bg-obsidian-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
               <div class="flex justify-between items-center">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Nubosidad y Visibilidad</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Nubosidad y Visibilidad (Editable)</span>
                 <a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono-tac text-sky-400/80 hover:text-sky-300">Open-Meteo ↗</a>
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs">
-                <div><div class="text-[10px] text-slate-500">Cobertura / Octavos</div><div id="ccmmCloud" class="font-mono-tac font-bold text-white">--% (--/8)</div></div>
-                <div><div class="text-[10px] text-slate-500">Código Doctrinal</div><div id="ccmmCode" class="font-mono-tac font-bold text-amber-400">--</div></div>
-                <div class="col-span-2"><div class="text-[10px] text-slate-500">Visibilidad Horizontal</div><div id="ccmmVis" class="font-mono-tac font-bold text-emerald-400">-- m</div></div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Cobertura (%) <span id="ccmmCloudOct" class="text-slate-400 font-mono-tac">(--/8)</span></label>
+                  <input id="inCcmmCloud" type="number" min="0" max="100" value="25" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-white" />
+                </div>
+                <div>
+                  <div class="text-[10px] text-slate-500">Código Doctrinal</div>
+                  <div id="ccmmCode" class="font-mono-tac font-bold text-amber-400 mt-1.5">--</div>
+                </div>
+                <div class="col-span-2">
+                  <label class="text-[10px] text-slate-500 block">Visibilidad Horizontal (m) <span id="ccmmVisTag" class="text-emerald-400 font-semibold"></span></label>
+                  <input id="inCcmmVis" type="number" min="50" max="50000" step="100" value="18000" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-emerald-400" />
+                </div>
               </div>
             </div>
 
+            <!-- Tarjeta 2: Temperatura, Humedad y Presión (Editable) -->
             <div class="bg-obsidian-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
               <div class="flex justify-between items-center">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Temperatura, Humedad y Presión</span>
-                <a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono-tac text-sky-400/80 hover:text-sky-300">Open-Meteo ↗</a>
+                <span class="text-[10px] text-slate-500">Modo Académico</span>
               </div>
               <div class="grid grid-cols-3 gap-2 text-xs">
-                <div><div class="text-[10px] text-slate-500">Temp (Mín/Máx)</div><div id="ccmmTemp" class="font-mono-tac font-bold text-white">--°C</div></div>
-                <div><div class="text-[10px] text-slate-500">Humedad Rel.</div><div id="ccmmHum" class="font-mono-tac font-bold text-sky-300">-- %</div></div>
-                <div><div class="text-[10px] text-slate-500">Presión Atm.</div><div id="ccmmPress" class="font-mono-tac font-bold text-slate-200">-- hPa</div></div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Temp (°C)</label>
+                  <input id="inCcmmTemp" type="number" step="0.5" value="22.5" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-white" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Mín (°C)</label>
+                  <input id="inCcmmTMin" type="number" step="0.5" value="17.2" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac text-slate-200" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Máx (°C)</label>
+                  <input id="inCcmmTMax" type="number" step="0.5" value="25.4" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac text-slate-200" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Humedad (%)</label>
+                  <input id="inCcmmHum" type="number" min="0" max="100" value="68" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-sky-300" />
+                </div>
+                <div class="col-span-2">
+                  <label class="text-[10px] text-slate-500 block">Presión Atm. (hPa)</label>
+                  <input id="inCcmmPress" type="number" min="800" max="1100" value="1012" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-slate-200" />
+                </div>
               </div>
             </div>
 
+            <!-- Tarjeta 3: Precipitaciones y Vientos (Editable) -->
             <div class="bg-obsidian-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
               <div class="flex justify-between items-center">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Precipitaciones y Vientos</span>
-                <a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono-tac text-sky-400/80 hover:text-sky-300">Open-Meteo ↗</a>
+                <span id="ccmmBeaufort" class="text-[10px] font-mono-tac font-bold text-emerald-300">--</span>
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs">
-                <div><div class="text-[10px] text-slate-500">Lluvia Día "D"</div><div id="ccmmRain" class="font-mono-tac font-bold text-white">-- mm</div></div>
-                <div><div class="text-[10px] text-slate-500">Acum. 7 días</div><div id="ccmmRain7" class="font-mono-tac font-bold text-sky-400">-- mm</div></div>
-                <div><div class="text-[10px] text-slate-500">Viento / Dir.</div><div id="ccmmWind" class="font-mono-tac font-bold text-amber-300">-- km/h</div></div>
-                <div><div class="text-[10px] text-slate-500">Escala Beaufort</div><div id="ccmmBeaufort" class="font-mono-tac font-bold text-emerald-300">--</div></div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Lluvia Día "D" (mm)</label>
+                  <input id="inCcmmRain" type="number" min="0" step="0.1" value="0.4" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-white" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Acum. 7 días (mm)</label>
+                  <input id="inCcmmRain7" type="number" min="0" step="0.5" value="3.8" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-sky-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Viento (km/h)</label>
+                  <input id="inCcmmWind" type="number" min="0" step="0.5" value="14.5" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-amber-300" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Dir. Viento (°) <span id="ccmmWindCard" class="text-amber-300 font-mono-tac">SO</span></label>
+                  <input id="inCcmmWindDir" type="number" min="0" max="359" value="225" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-amber-300" />
+                </div>
               </div>
             </div>
 
+            <!-- Tarjeta 4: Caudal Fluvial (Editable) -->
             <div class="bg-obsidian-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
               <div class="flex justify-between items-center">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">Caudal Fluvial (GloFAS)</span>
                 <a href="https://open-meteo.com/en/docs/flood-api" target="_blank" rel="noopener noreferrer" class="text-[10px] font-mono-tac text-sky-400/80 hover:text-sky-300">Copernicus GloFAS ↗</a>
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs">
-                <div><div class="text-[10px] text-slate-500">Caudal Estimado</div><div id="ccmmDischarge" class="font-mono-tac font-bold text-cyan-300 text-sm">-- m³/s</div></div>
-                <div><div class="text-[10px] text-slate-500">Tendencia</div><div id="ccmmTrend" class="font-mono-tac font-bold text-emerald-400">--</div></div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Caudal (m³/s)</label>
+                  <input id="inCcmmDischarge" type="number" min="0" step="0.5" value="34.2" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-cyan-300" />
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-500 block">Tendencia</label>
+                  <select id="inCcmmTrend" class="w-full mt-0.5 bg-obsidian-950 border border-slate-700/80 rounded px-2 py-1 font-mono-tac font-bold text-emerald-400">
+                    <option value="Estable →" selected>Estable →</option>
+                    <option value="En aumento ↑">En aumento ↑</option>
+                    <option value="En descenso ↓">En descenso ↓</option>
+                  </select>
+                </div>
               </div>
               <div class="bg-obsidian-950 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-tac">
                 <div class="text-slate-500 text-[10px] font-sans">Punto de Medición (pin arrastrable en el mapa):</div>
@@ -1073,7 +1128,12 @@
       <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-rose-500 inline-block"></span> Terreno Impeditivo</div>
       <div class="flex items-center gap-2"><span class="w-3 h-0.5 bg-blue-500 inline-block"></span> CM / DDAA Propias</div>
       <div class="flex items-center gap-2"><span class="w-3 h-0.5 bg-sky-400 border-b border-dashed border-sky-200 inline-block"></span> Líneas de Fe (Crestas)</div>
+      <div class="flex items-center gap-2"><span class="text-sky-300 font-mono-tac font-bold text-[10px]">▲</span> Cotas Dominantes</div>
+      <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 border border-white inline-block"></span> Punto de Obs. / Tiro (Propio)</div>
+      <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-rose-400 border border-white inline-block"></span> Punto de Obs. / Tiro (Enemigo)</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-rose-600/80 border border-rose-400 inline-block"></span> Zona de Muerte</div>
       <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-teal-500/80 inline-block"></span> Abrigos / Desenfilada</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-yellow-200 border border-red-700 text-red-900 font-bold text-[8px] inline-flex items-center justify-center">1</span> Puntos Críticos (PC)</div>
     </div>
   </div>
 

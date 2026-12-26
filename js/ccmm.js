@@ -51,22 +51,60 @@ async function fetchCCMMData() {
   } catch (err) { showToast('Error al consultar clima: ' + err.message, 'error'); }
 }
 
-function renderCCMMCards() {
-  const d = state.ccmmData, oct = Math.round(d.cloud / 12.5);
+function syncCCMMInputsFromState() {
+  const d = state.ccmmData;
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  setVal('inCcmmCloud', d.cloud);
+  setVal('inCcmmVis', d.vis);
+  setVal('inCcmmTemp', d.temp);
+  setVal('inCcmmTMin', Number(d.tMin).toFixed(1));
+  setVal('inCcmmTMax', Number(d.tMax).toFixed(1));
+  setVal('inCcmmHum', d.hum);
+  setVal('inCcmmPress', d.press);
+  setVal('inCcmmRain', d.rain);
+  setVal('inCcmmRain7', d.rain7);
+  setVal('inCcmmWind', d.wind);
+  setVal('inCcmmWindDir', Math.round(d.windDir));
+  setVal('inCcmmDischarge', d.discharge);
+  setVal('inCcmmTrend', d.trend);
+}
+
+function readCCMMFromInputs() {
+  const d = state.ccmmData;
+  const num = (id, fb) => { const v = Number(document.getElementById(id)?.value); return isNaN(v) ? fb : v; };
+  d.cloud     = Math.max(0, Math.min(100, num('inCcmmCloud', d.cloud)));
+  d.vis       = Math.max(50, num('inCcmmVis', d.vis));
+  d.temp      = num('inCcmmTemp', d.temp);
+  d.tMin      = num('inCcmmTMin', d.tMin);
+  d.tMax      = num('inCcmmTMax', d.tMax);
+  d.hum       = Math.max(0, Math.min(100, num('inCcmmHum', d.hum)));
+  d.press     = num('inCcmmPress', d.press);
+  d.rain      = Math.max(0, num('inCcmmRain', d.rain));
+  d.rain7     = Math.max(0, num('inCcmmRain7', d.rain7));
+  d.wind      = Math.max(0, num('inCcmmWind', d.wind));
+  d.windDir   = ((num('inCcmmWindDir', d.windDir) % 360) + 360) % 360;
+  d.discharge = Math.max(0, num('inCcmmDischarge', d.discharge));
+  d.trend     = document.getElementById('inCcmmTrend')?.value || d.trend;
+  renderCCMMCards(false);
+  renderCCMMMatrix();
+  renderCCMMMap();
+}
+
+function renderCCMMCards(syncInputs = true) {
+  const d = state.ccmmData;
+  if (syncInputs) syncCCMMInputsFromState();
+  const oct = Math.round(d.cloud / 12.5);
   const code = oct === 0 ? 'SKC' : (oct <= 2 ? 'FEW' : (oct <= 4 ? 'SCT' : (oct <= 7 ? 'BKN' : 'OVC')));
-  document.getElementById('ccmmCloud').textContent = `${d.cloud}% (${oct}/8)`;
-  document.getElementById('ccmmCode').textContent = code;
-  document.getElementById('ccmmVis').textContent = `${d.vis} m (${d.vis > 5000 ? 'Buena' : 'Reducida'})`;
-  document.getElementById('ccmmTemp').textContent = `${d.temp}°C (${d.tMin.toFixed(1)}/${d.tMax.toFixed(1)})`;
-  document.getElementById('ccmmHum').textContent = `${d.hum} %`;
-  document.getElementById('ccmmPress').textContent = `${d.press} hPa`;
-  document.getElementById('ccmmRain').textContent = `${d.rain} mm`;
-  document.getElementById('ccmmRain7').textContent = `${d.rain7} mm`;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-  document.getElementById('ccmmWind').textContent = `${d.wind} km/h (${dirs[Math.round(d.windDir / 45) % 8]})`;
-  document.getElementById('ccmmBeaufort').textContent = d.wind < 6 ? 'Grado 1 (Ventolina)' : (d.wind < 20 ? 'Grado 3 (Brisa suave)' : (d.wind < 39 ? 'Grado 5 (Brisa fresca)' : 'Grado 7 (Fuerte)'));
-  document.getElementById('ccmmDischarge').textContent = `${d.discharge} m³/s`;
-  document.getElementById('ccmmTrend').textContent = d.trend;
+  const card = dirs[Math.round(d.windDir / 45) % 8];
+
+  const elOct = document.getElementById('ccmmCloudOct'); if (elOct) elOct.textContent = `(${oct}/8)`;
+  const elCode = document.getElementById('ccmmCode'); if (elCode) elCode.textContent = code;
+  const elVisTag = document.getElementById('ccmmVisTag'); if (elVisTag) elVisTag.textContent = d.vis > 5000 ? '· Buena' : '· Reducida';
+  const elCard = document.getElementById('ccmmWindCard'); if (elCard) elCard.textContent = card;
+  const elBf = document.getElementById('ccmmBeaufort');
+  if (elBf) elBf.textContent = d.wind < 6 ? 'Beaufort 1 (Ventolina)' : (d.wind < 20 ? 'Beaufort 3 (Brisa suave)' : (d.wind < 39 ? 'Beaufort 5 (Brisa fresca)' : 'Beaufort 7 (Fuerte)'));
+
   const u = latLngToUTM(state.riverPinPos.lat, state.riverPinPos.lng);
   document.getElementById('ccmmRiverCoords').textContent = `${state.riverPinPos.name} | UTM ${u.zone}${u.hemi} ${u.e}E ${u.n}N`;
 }
@@ -77,7 +115,18 @@ function renderCCMMMap() {
   const c = getAOCenter();
   if (state.vertices.length >= 3) L.polygon(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2, fillColor: '#06b6d4', fillOpacity: state.ccmmData.rain > 1 ? 0.25 : 0.08 }).addTo(state.ccmmLayers);
   const rad = (state.ccmmData.windDir * Math.PI) / 180;
-  L.polyline([[c.lat, c.lng], [c.lat + Math.cos(rad) * 0.015, c.lng + Math.sin(rad) * 0.015]], { color: '#fbbf24', weight: 3.5 }).bindTooltip(`Viento ${state.ccmmData.wind} km/h`).addTo(state.ccmmLayers);
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const card = dirs[Math.round(state.ccmmData.windDir / 45) % 8];
+  const tipLat = c.lat + Math.cos(rad) * 0.016;
+  const tipLng = c.lng + Math.sin(rad) * 0.016;
+  const headLen = 0.0038;
+  const leftAng = rad + (148 * Math.PI / 180);
+  const rightAng = rad - (148 * Math.PI / 180);
+  const wingL = [tipLat + Math.cos(leftAng) * headLen, tipLng + Math.sin(leftAng) * headLen];
+  const wingR = [tipLat + Math.cos(rightAng) * headLen, tipLng + Math.sin(rightAng) * headLen];
+  const windTip = `Viento: ${state.ccmmData.wind} km/h · Dir ${Math.round(state.ccmmData.windDir)}° (${card})`;
+  L.polyline([[c.lat, c.lng], [tipLat, tipLng]], { color: '#fbbf24', weight: 4, opacity: 0.95 }).bindTooltip(windTip).addTo(state.ccmmLayers);
+  L.polygon([[tipLat, tipLng], wingL, wingR], { color: '#fbbf24', weight: 2, fillColor: '#fde047', fillOpacity: 0.95 }).bindTooltip(windTip).addTo(state.ccmmLayers);
   const icon = L.divIcon({ className: '', html: `<div class="glofas-pin">${state.ccmmData.discharge} m³/s</div>`, iconSize: [96, 26], iconAnchor: [48, 13] });
   const pin = L.marker([state.riverPinPos.lat, state.riverPinPos.lng], { icon, draggable: true }).addTo(state.ccmmLayers);
   pin.on('dragend', (ev) => { const pos = ev.target.getLatLng(); state.riverPinPos.lat = pos.lat; state.riverPinPos.lng = pos.lng; renderCCMMCards(); showToast('Pin GloFAS reubicado.', 'info'); });
@@ -146,21 +195,31 @@ function rebuildVisibilityTable() {
     const isMoon = hasMoonLight && inRange(hMid, mRise, mSet);
     const isFog = fogOn && inRange(hMid, fogStart, fogEnd);
 
-    let fill = '#0b132b'; // Visibilidad Nula
+    let fill = '#0b132b';
+    let visName = 'VISIBILIDAD NULA';
+    let reason = `Oscuridad total (sin luz solar ni iluminación lunar efectiva)`;
     if (isFog) {
       fill = '#0b132b';
+      visName = 'VISIBILIDAD NULA';
+      reason = `${fogLabel} activa (${fmtMil(fogStartStr)}–${fmtMil(fogEndStr)})`;
       covertHrs.push(hr);
     } else if (isDay) {
-      fill = '#fde047'; // Buena Visibilidad
+      fill = '#fde047';
+      visName = 'BUENA VISIBILIDAD';
+      reason = `Luz solar diurna (ICNM ${icnmStr} – FCNV ${fcnvStr})`;
       goodHrs.push(hr);
     } else if (isMoon) {
-      fill = '#94a3b8'; // Visibilidad Limitada
+      fill = '#94a3b8';
+      visName = 'VISIBILIDAD LIMITADA';
+      reason = `Horario nocturno con iluminación lunar (${phase}, Sal ${mRiseStr} / Pue ${mSetStr})`;
     } else {
-      fill = '#0b132b';
       covertHrs.push(hr);
     }
+    const hrSpan = `${String(hr).padStart(2, '0')}00–${String((hr + 1) % 24).padStart(2, '0')}00`;
+    const tipText = `${hrSpan} · ${visName}: ${reason}`;
+    const safeTip = tipText.replace(/'/g, '').replace(/"/g, '');
 
-    rects += `<rect x="${x.toFixed(1)}" y="${barY}" width="${cellW.toFixed(1)}" height="${barH}" fill="${fill}" stroke="#64748b" stroke-width="1"/>`;
+    rects += `<rect x="${x.toFixed(1)}" y="${barY}" width="${cellW.toFixed(1)}" height="${barH}" fill="${fill}" stroke="#64748b" stroke-width="1" style="cursor:pointer;" onmouseenter="showVisHourReason('${safeTip}')"><title>${safeTip}</title></rect>`;
     labels += `<text x="${(x + cellW / 2).toFixed(1)}" y="${barY - 9}" fill="#0f172a" font-size="11" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">${String(hr).padStart(2, '0')}00</text>`;
 
     // Marcas exactas al minuto para ICNM y FCNV dentro de su bloque horario
@@ -252,3 +311,8 @@ function exportVisibilityPNG() {
   };
   img.src = url;
 }
+
+window.showVisHourReason = function(txt) {
+  const el = document.getElementById('visHoverInfo');
+  if (el) el.textContent = txt;
+};

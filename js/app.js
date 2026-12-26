@@ -214,7 +214,13 @@ window.onload = function() {
   bindClick('btnExportCcmmFxKMZ', () => state.ccmmFxPolys.length ? downloadKMZ(`Efectos_CCMM_Terreno_${dStr()}.kmz`, kmlCcmmFx()) : showToast('Sin zonas de efectos CCMM.', 'warn'));
 
   // Interfaz 2: CCMM
-  bindClick('btnRefreshCCMM', fetchCCMMData);
+    bindClick('btnRefreshCCMM', fetchCCMMData);
+  ['inCcmmCloud', 'inCcmmVis', 'inCcmmTemp', 'inCcmmTMin', 'inCcmmTMax', 'inCcmmHum', 'inCcmmPress', 'inCcmmRain', 'inCcmmRain7', 'inCcmmWind', 'inCcmmWindDir', 'inCcmmDischarge', 'inCcmmTrend'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', readCCMMFromInputs);
+    el.addEventListener('change', readCCMMFromInputs);
+  });
   ['tbDate', 'tbICNM', 'tbFCNV', 'tbMoonPhase', 'tbDayRange', 'tbMoonRise', 'tbMoonSet', 'tbFogLabel', 'tbFogStart', 'tbFogEnd', 'tbFogActive', 'tbShowWindows'].forEach(id => {
     document.getElementById(id).addEventListener('change', () => { rebuildVisibilityTable(); renderCCMMMatrix(); });
     document.getElementById(id).addEventListener('input', rebuildVisibilityTable);

@@ -887,6 +887,11 @@ function renderPeaksAndRidges() {
 // =========================================================================
 
 // --- UTILIDADES DE SECTOR DE TIRO (ABANICO) ---
+function azimuthToCardinal(deg) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
 function bearingDegFromTo(lat1, lng1, lat2, lng2) {
   const d = latLngDeltaM({ lat: lat1, lng: lng1 }, { lat: lat2, lng: lng2 });
   return (Math.atan2(d.dx, d.dy) * 180 / Math.PI + 360) % 360;
@@ -1156,6 +1161,28 @@ function renderFireAndKillZones() {
       computeKillZones();
       renderFireAndKillZones();
     });
+
+    // 4. Manija giratoria arrastrable en el mapa para rotar el Sector Abanico 360°
+    if (secDeg < 360) {
+      const azRad = azDeg * Math.PI / 180;
+      const handlePt = offsetLatLngM(f.lat, f.lng, Math.sin(azRad) * f.radiusM, Math.cos(azRad) * f.radiusM);
+      const rotHandle = L.marker([handlePt.lat, handlePt.lng], {
+        draggable: true,
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:999px;background:#090e1a;border:1.5px solid #facc15;color:#fef08a;font-family:'JetBrains Mono',monospace;font-size:9.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.85);cursor:grab;">↻ ${String(Math.round(azDeg)).padStart(3,'0')}° ${azimuthToCardinal(azDeg)}</div>`,
+          iconSize: [74, 20], iconAnchor: [37, 10]
+        })
+      }).bindTooltip('Arrastra para girar la dirección (Azimut) del sector de tiro 360°').addTo(state.cmocGroups.fire);
+
+      rotHandle.on('dragend', (ev) => {
+        const pos = ev.target.getLatLng();
+        f.azimuthDeg = Math.round(bearingDegFromTo(f.lat, f.lng, pos.lat, pos.lng));
+        rebuildFireItemViewshed(f);
+        computeKillZones();
+        renderFireAndKillZones();
+      });
+    }
   });
 
   state.killZones.forEach((z) => {
@@ -1193,7 +1220,16 @@ function renderFireList() {
         <span onclick="event.stopPropagation(); editFireItem(${i})" title="Clic en el nombre para editar" class="truncate font-semibold underline decoration-dotted underline-offset-2 hover:text-white ${isHl ? 'text-amber-200' : (f.side === 'blue' ? 'text-sky-300' : 'text-rose-300')}">${f.pointType}: ${f.name}</span>
         <button type="button" onclick="event.stopPropagation(); deleteFireItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer shrink-0 ml-1">✕</button>
       </div>
-      <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m${(f.sectorDeg && f.sectorDeg < 360) ? ` · ${f.sectorDeg}° Az ${f.azimuthDeg || 0}°` : ''}</div>
+      <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m${(f.sectorDeg && f.sectorDeg < 360) ? ` · Sector ${f.sectorDeg}° · Az ${String(Math.round(f.azimuthDeg || 0)).padStart(3,'0')}° ${azimuthToCardinal(f.azimuthDeg || 0)}` : ''}</div>
+      ${(f.sectorDeg && f.sectorDeg < 360) ? `
+      <div onclick="event.stopPropagation()" class="flex items-center gap-2 pt-1">
+        <span class="text-[9px] font-mono-tac text-amber-300 shrink-0">↻ Az</span>
+        <input type="range" min="0" max="359" value="${Math.round(f.azimuthDeg || 0)}"
+          oninput="previewFireAzimuth(${i}, this.value)"
+          onchange="commitFireAzimuth(${i}, this.value)"
+          class="flex-1 accent-amber-400 cursor-pointer" />
+        <span id="lblFireAz_${i}" class="text-[9.5px] font-mono-tac text-amber-200 w-12 text-right shrink-0">${String(Math.round(f.azimuthDeg || 0)).padStart(3,'0')}° ${azimuthToCardinal(f.azimuthDeg || 0)}</span>
+      </div>` : ''}
     </div>`;
   }).join('');
 }
@@ -1213,6 +1249,21 @@ window.editFireItem = (i) => {
     const na = prompt('Azimut / Dirección (0°=N, 90°=E, 180°=S, 270°=O):', f.azimuthDeg || 0);
     if (na !== null && !isNaN(Number(na))) f.azimuthDeg = ((Number(na) % 360) + 360) % 360;
   }
+  rebuildFireItemViewshed(f);
+  computeKillZones();
+  renderFireAndKillZones();
+};
+window.previewFireAzimuth = (i, val) => {
+  const f = state.fireItems[i]; if (!f) return;
+  const az = ((Number(val) % 360) + 360) % 360;
+  f.azimuthDeg = az;
+  const lbl = document.getElementById('lblFireAz_' + i);
+  if (lbl) lbl.textContent = `${String(Math.round(az)).padStart(3,'0')}° ${azimuthToCardinal(az)}`;
+  if (state.fireViewMode === 'normal') { computeKillZones(); renderFireAndKillZones(); }
+};
+window.commitFireAzimuth = (i, val) => {
+  const f = state.fireItems[i]; if (!f) return;
+  f.azimuthDeg = ((Number(val) % 360) + 360) % 360;
   rebuildFireItemViewshed(f);
   computeKillZones();
   renderFireAndKillZones();
