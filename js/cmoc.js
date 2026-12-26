@@ -470,24 +470,26 @@ function renderPeaksAndRidges() {
 // Verifica si el punto (tLat, tLng) es visible desde (oLat, oLng) sobre el DEM.
 // Incluye altura de observador (hObsAdd), altura de blanco (hTgtAdd) y tolerancia
 // vertical (clearanceM) para evitar falsos bloqueos por ruido del DEM (~30m) en valles planos.
-function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM = 4.0) {
-  if (distM < 80) return true;
-  // Paso adaptativo (~60-80m por muestra, mínimo 10, máximo 50 pasos)
-  const steps = Math.min(50, Math.max(10, Math.floor(distM / 75)));
+function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM = 4.5) {
+  if (distM < 110) return true;
+  // Paso adaptativo (~60-75m por muestra, mínimo 10, máximo 50 pasos)
+  const steps = Math.min(50, Math.max(10, Math.floor(distM / 70)));
   const dLat = tLat - oLat;
   const dLng = tLng - oLng;
   const dH = hTgt - hObs;
 
   for (let k = 1; k < steps; k++) {
     const frac = k / steps;
+    const midDist = distM * frac;
     const mLat = oLat + dLat * frac;
     const mLng = oLng + dLng * frac;
     const sMid = sampleDEMAt(mLat, mLng);
     if (!sMid) continue;
     // Altura esperada de la línea de mira en este punto intermedio
     const losElev = hObs + dH * frac;
-    // Solo bloquea si el terreno intermedio supera la línea de mira por encima del margen de ruido
-    if (sMid.elev > losElev + clearanceM) {
+    // Tolerancia adicional en faldas cercanas (< 350 m) para compensar el tamaño de celda DEM (~30 m)
+    const nearBonus = midDist < 350 ? (1 - midDist / 350) * 6.0 : 0;
+    if (sMid.elev > losElev + clearanceM + nearBonus) {
       return false;
     }
   }
@@ -566,14 +568,17 @@ function placeFireViewshed(lat, lng) {
   const sel = document.getElementById('selWeapon').value;
   const radiusM = sel === 'custom' ? Math.max(100, Number(document.getElementById('inCustomRadius').value) || 1000) : Number(sel);
   const label = sel === 'custom' ? `Alcance ${radiusM}m` : document.getElementById('selWeapon').selectedOptions[0].text;
+  const isObs = /visor|observaci|binocul/i.test(label);
+  const pointType = isObs ? 'Punto de Observación' : 'Punto de Tiro';
 
-  const grid = computeViewshedGrid(lat, lng, radiusM, { hObsAdd: 2.5, hTgtAdd: 1.8, clearanceM: 4.5, gridMax: 180, clipToAO: false });
+  const grid = computeViewshedGrid(lat, lng, radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
   const rgb = state.cmocSide === 'blue' ? [56, 189, 248] : [248, 113, 113];
   const overlay = buildMaskOverlayData(grid, rgb, 125, 1);
 
   state.fireItems.push({
     id: 'ct_' + Date.now(),
     name: label,
+    pointType,
     side: state.cmocSide,
     lat, lng, radiusM,
     grid,
@@ -671,20 +676,21 @@ function renderFireAndKillZones() {
       L.imageOverlay(f.overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.85, interactive: false }).addTo(state.cmocGroups.fire);
     }
 
-    // 3. Punto origen arrastrable (recalcula al moverlo)
+    // 3. Punto origen arrastrable con etiqueta clara (Punto de Observación / Punto de Tiro)
+    const ptLabel = f.pointType || (/visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro');
     const originPin = L.marker([f.lat, f.lng], {
       draggable: true,
       icon: L.divIcon({
         className: '',
-        html: `<div style="width:14px;height:14px;border-radius:50%;background:${col};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.8);cursor:grab;"></div>`,
-        iconSize: [14, 14], iconAnchor: [7, 7]
+        html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:rgba(9,14,26,0.94);border:1.5px solid ${col};color:#f8fafc;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.75);cursor:grab;"><span style="width:8px;height:8px;border-radius:50%;background:${col};display:inline-block;"></span>${ptLabel}</div>`,
+        iconSize: [130, 22], iconAnchor: [65, 11]
       })
-    }).bindTooltip(`${f.name} (Arrastra para mover o clic der. para borrar)`).addTo(state.cmocGroups.fire);
-    attachCmocEraser(originPin, delFn, f.name);
+    }).bindTooltip(`${ptLabel} — ${f.name} (Arrastra para mover o clic der. para borrar)`).addTo(state.cmocGroups.fire);
+    attachCmocEraser(originPin, delFn, `${ptLabel} (${f.name})`);
     originPin.on('dragend', (ev) => {
       const pos = ev.target.getLatLng();
       f.lat = pos.lat; f.lng = pos.lng;
-      const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 2.5, hTgtAdd: 1.8, clearanceM: 4.5, gridMax: 180, clipToAO: false });
+      const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
       const rgb = f.side === 'blue' ? [56, 189, 248] : [248, 113, 113];
       f.grid = grid;
       f.overlay = buildMaskOverlayData(grid, rgb, 125, 1);
@@ -724,9 +730,9 @@ function computeInvertedShelterOverlay() {
   state.cmocGroups.shelter.clearLayers();
   const { lat: oLat, lng: oLng, radiusM } = state.shelterOrigin;
 
-  // Usa el mismo motor viewshed de alta precisión con tolerancia de ruido en valles (clearanceM = 5.0m)
+  // Usa el mismo motor viewshed de alta precisión con tolerancia de ruido en valles y faldas (clearanceM = 5.5m)
   const grid = computeViewshedGrid(oLat, oLng, radiusM, {
-    hObsAdd: 3.0, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 240, clipToAO: true
+    hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.5, gridMax: 240, clipToAO: true
   });
 
   // Pintar SOLO los píxeles con mask === 0 (ocultos detrás de una elevación real = ABRIGO)
@@ -742,8 +748,8 @@ function computeInvertedShelterOverlay() {
     draggable: true,
     icon: L.divIcon({
       className: '',
-      html: `<div class="px-2 py-0.5 rounded-full bg-teal-950 border-2 border-teal-400 text-teal-200 text-[10px] font-mono-tac font-bold whitespace-nowrap shadow-lg">👁 Obs/Fuego (${(radiusM/1000).toFixed(1)}km)</div>`,
-      iconSize: [120, 22], iconAnchor: [60, 11]
+      html: `<div class="px-2 py-0.5 rounded-full bg-teal-950 border-2 border-teal-400 text-teal-200 text-[10px] font-mono-tac font-bold whitespace-nowrap shadow-lg">👁 Punto de Vista del Enemigo (${(radiusM/1000).toFixed(1)}km)</div>`,
+      iconSize: [215, 22], iconAnchor: [107, 11]
     })
   }).addTo(state.cmocGroups.shelter);
   obsPin.bindTooltip('Arrastra este punto para recalcular las zonas de Abrigo (desenfiladas tras elevaciones).');

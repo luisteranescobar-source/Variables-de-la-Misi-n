@@ -276,8 +276,10 @@ const kmlFire = () => {
     xml += `<Folder><name>Observación y Campos de Tiro (Viewshed DEM)</name>${state.fireItems.map((f, i) => {
       const b = f.overlay?.bounds;
       const ovXml = b ? `<GroundOverlay><name>${escXml(f.name)} (Área Visible)</name><Icon><href>files/tiro_${i}.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>` : '';
+      const ptLabel = f.pointType || (/visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro');
+      const ptXml = `<Placemark><name>${escXml(ptLabel)} — ${escXml(f.name)}</name><Point><coordinates>${f.lng.toFixed(6)},${f.lat.toFixed(6)},0</coordinates></Point></Placemark>`;
       const ringXml = `<Placemark><name>${escXml(f.name)} (Rango ${f.radiusM}m)</name><styleUrl>#${f.side}Style</styleUrl><LineString><coordinates>${circleToKmlCoords(f.lat, f.lng, f.radiusM)}</coordinates></LineString></Placemark>`;
-      return ovXml + ringXml;
+      return ptXml + ovXml + ringXml;
     }).join('')}</Folder>`;
   }
   return xml;
@@ -289,6 +291,9 @@ const kmlCover = () => {
   let sub = '';
   if (state.shelterRaw && state.dem) {
     const b = state.shelterRaw.bounds || state.dem.bounds;
+    if (state.shelterOrigin) {
+      sub += `<Placemark><name>Punto de Vista del Enemigo (${(state.shelterOrigin.radiusM/1000).toFixed(1)} km)</name><Point><coordinates>${state.shelterOrigin.lng.toFixed(6)},${state.shelterOrigin.lat.toFixed(6)},0</coordinates></Point></Placemark>`;
+    }
     sub += `<GroundOverlay><name>Abrigos (Espacios Muertos DEM)</name><Icon><href>files/abrigos_cmoc.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>`;
   }
   sub += state.coverItems.map(c => {
