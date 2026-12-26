@@ -171,3 +171,15 @@
   font-size: 9.5px; font-weight: 700; white-space: nowrap;
   box-shadow: 0 3px 8px rgba(0,0,0,0.7); cursor: pointer;
 }
+
+/* Modo Exposición (Pantalla Completa Limpia) */
+body.presentation-mode #topBar { display: none !important; }
+body.presentation-mode .sidebar { display: none !important; }
+body.presentation-mode .tab-view,
+body.presentation-mode .map-stage,
+body.presentation-mode .tab-view-scroll {
+  height: 100vh !important;
+  width: 100vw !important;
+}
+body.presentation-mode #btnFloatSidebarTerrain,
+body.presentation-mode #btnFloatSidebarCMOC { display: none !important; }

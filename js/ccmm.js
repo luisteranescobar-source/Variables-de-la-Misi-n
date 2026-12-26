@@ -104,43 +104,135 @@ function timeToHourFloat(str) { const [h, m] = (str || '00:00').split(':').map(N
 
 function rebuildVisibilityTable() {
   const dateVal = document.getElementById('tbDate').value || dStr();
-  const icnm = timeToHourFloat(document.getElementById('tbICNM').value);
-  const fcnv = timeToHourFloat(document.getElementById('tbFCNV').value);
+  const icnmStr = document.getElementById('tbICNM').value || '05:35';
+  const fcnvStr = document.getElementById('tbFCNV').value || '18:30';
+  const icnm = timeToHourFloat(icnmStr);
+  const fcnv = timeToHourFloat(fcnvStr);
   const phase = document.getElementById('tbMoonPhase').value;
-  const dayRange = document.getElementById('tbDayRange').value;
-  const mRise = timeToHourFloat(document.getElementById('tbMoonRise').value);
-  const mSet = timeToHourFloat(document.getElementById('tbMoonSet').value);
+  const dayRange = document.getElementById('tbDayRange').value || 'D AL D+4';
+  const mRiseStr = document.getElementById('tbMoonRise').value || '13:00';
+  const mSetStr = document.getElementById('tbMoonSet').value || '01:00';
+  const mRise = timeToHourFloat(mRiseStr);
+  const mSet = timeToHourFloat(mSetStr);
   const fogOn = document.getElementById('tbFogActive').checked;
-  const fogLabel = document.getElementById('tbFogLabel').value;
-  const fogStart = timeToHourFloat(document.getElementById('tbFogStart').value);
-  const fogEnd = timeToHourFloat(document.getElementById('tbFogEnd').value);
+  const showWin = document.getElementById('tbShowWindows')?.checked ?? true;
+  const fogLabel = document.getElementById('tbFogLabel').value || 'Neblina Espesa';
+  const fogStartStr = document.getElementById('tbFogStart').value || '04:00';
+  const fogEndStr = document.getElementById('tbFogEnd').value || '07:00';
+  const fogStart = timeToHourFloat(fogStartStr);
+  const fogEnd = timeToHourFloat(fogEndStr);
 
-  const hoursOrder = []; for (let i = 0; i < 24; i++) hoursOrder.push((18 + i) % 24);
+  const hoursOrder = [];
+  for (let i = 0; i < 24; i++) hoursOrder.push((18 + i) % 24);
   const inRange = (h, s, e) => s <= e ? (h >= s && h < e) : (h >= s || h < e);
   const hasMoonLight = !phase.startsWith('Luna Nueva');
+  const phaseUpper = phase.replace(/\s*\([^)]*\)/, '').toUpperCase();
+  const fmtMil = (t) => (t || '00:00').replace(':', '');
 
-  const cellW = 34, startX = 24, barY = 72, barH = 44, totalW = startX * 2 + 24 * cellW, totalH = 175;
-  let rects = '', labels = '';
+  const totalW = 980;
+  const totalH = showWin ? 515 : 465;
+  const stripX = 28, stripY = 178, stripW = totalW - 56, stripH = 112;
+  const padX = 14, gap = 4;
+  const cellW = (stripW - padX * 2 - gap * 23) / 24;
+  const barY = stripY + 34, barH = 62;
+
+  let rects = '', labels = '', markers = '';
+  const goodHrs = [], covertHrs = [];
 
   hoursOrder.forEach((hr, idx) => {
-    const x = startX + idx * cellW, hMid = hr + 0.5;
-    const isDay = inRange(hMid, icnm, fcnv), isMoon = hasMoonLight && inRange(hMid, mRise, mSet), isFog = fogOn && inRange(hMid, fogStart, fogEnd);
-    const fill = isDay ? (isFog ? '#64748b' : '#facc15') : ((isMoon && !isFog) ? '#64748b' : '#020617');
-    rects += `<rect x="${x}" y="${barY}" width="${cellW}" height="${barH}" fill="${fill}" stroke="#334155" stroke-width="1"/>`;
-    labels += `<text x="${x + cellW / 2}" y="${barY - 8}" fill="#cbd5e1" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">${String(hr).padStart(2, '0')}00</text>`;
+    const x = stripX + padX + idx * (cellW + gap);
+    const hMid = hr + 0.5;
+    const isDay = inRange(hMid, icnm, fcnv);
+    const isMoon = hasMoonLight && inRange(hMid, mRise, mSet);
+    const isFog = fogOn && inRange(hMid, fogStart, fogEnd);
+
+    let fill = '#0b132b'; // Visibilidad Nula
+    if (isFog) {
+      fill = '#0b132b';
+      covertHrs.push(hr);
+    } else if (isDay) {
+      fill = '#fde047'; // Buena Visibilidad
+      goodHrs.push(hr);
+    } else if (isMoon) {
+      fill = '#94a3b8'; // Visibilidad Limitada
+    } else {
+      fill = '#0b132b';
+      covertHrs.push(hr);
+    }
+
+    rects += `<rect x="${x.toFixed(1)}" y="${barY}" width="${cellW.toFixed(1)}" height="${barH}" fill="${fill}" stroke="#64748b" stroke-width="1"/>`;
+    labels += `<text x="${(x + cellW / 2).toFixed(1)}" y="${barY - 9}" fill="#0f172a" font-size="11" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">${String(hr).padStart(2, '0')}00</text>`;
+
+    // Marcas exactas al minuto para ICNM y FCNV dentro de su bloque horario
+    if (Math.floor(icnm) === hr) {
+      const mx = x + (icnm - hr) * cellW;
+      markers += `<line x1="${mx.toFixed(1)}" y1="${barY - 3}" x2="${mx.toFixed(1)}" y2="${barY + barH + 3}" stroke="#ef4444" stroke-width="2" stroke-dasharray="3,2"/>`;
+      markers += `<text x="${mx.toFixed(1)}" y="${barY + barH + 13}" fill="#dc2626" font-size="9" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">ICNM</text>`;
+    }
+    if (Math.floor(fcnv) === hr) {
+      const mx = x + (fcnv - hr) * cellW;
+      markers += `<line x1="${mx.toFixed(1)}" y1="${barY - 3}" x2="${mx.toFixed(1)}" y2="${barY + barH + 3}" stroke="#2563eb" stroke-width="2" stroke-dasharray="3,2"/>`;
+      markers += `<text x="${mx.toFixed(1)}" y="${barY + barH + 13}" fill="#1d4ed8" font-size="9" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">FCNV</text>`;
+    }
   });
 
+  // Calcular resumen de ventanas tácticas
+  const fmtSpan = (arr) => arr.length ? `${String(arr[0]).padStart(2, '0')}00 – ${String((arr[arr.length - 1] + 1) % 24).padStart(2, '0')}00` : 'Ninguna';
+  const winSvg = showWin ? `
+    <rect x="${stripX}" y="446" width="${stripW}" height="46" rx="8" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <text x="${stripX + 16}" y="465" fill="#fde047" font-size="11" font-weight="700" font-family="Inter, sans-serif">VENTANAS TÁCTICAS (ME 1-132):</text>
+    <text x="${stripX + 215}" y="465" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">Observación / Apoyo Aéreo: ${fmtSpan(goodHrs)}</text>
+    <text x="${stripX + 16}" y="483" fill="#38bdf8" font-size="11" font-family="JetBrains Mono, monospace">Infiltración / Movimiento Encubierto (Visib. Nula): ${fmtSpan(covertHrs)}</text>
+  ` : '';
+
+  const cardY = 312;
+  const fogText = fogOn ? `${fogLabel}: ${fmtMil(fogStartStr)} A ${fmtMil(fogEndStr)}` : 'Sin factores restrictivos activos';
+
   document.getElementById('visTableContainer').innerHTML = `
-    <svg id="visTableSVG" xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="background:#05080f;border-radius:10px;">
-      <text x="${startX}" y="24" fill="#fbbf24" font-size="13" font-weight="bold" font-family="Inter, sans-serif">TABLA DE VISIBILIDAD DÍA "D" (${dateVal}) — ${dayRange}</text>
-      <text x="${startX}" y="42" fill="#94a3b8" font-size="11" font-family="Inter, sans-serif">ICNM: ${document.getElementById('tbICNM').value} | FCNV: ${document.getElementById('tbFCNV').value} | Luna: ${phase} (Sal: ${document.getElementById('tbMoonRise').value} / Pue: ${document.getElementById('tbMoonSet').value}) ${fogOn ? '| ' + fogLabel : ''}</text>
-      ${labels}${rects}
-      <rect x="${startX}" y="136" width="14" height="14" fill="#facc15" stroke="#475569"/>
-      <text x="${startX + 20}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Buena (Luz Solar)</text>
-      <rect x="${startX + 210}" y="136" width="14" height="14" fill="#64748b" stroke="#475569"/>
-      <text x="${startX + 230}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Limitada (Luna / Neblina)</text>
-      <rect x="${startX + 460}" y="136" width="14" height="14" fill="#020617" stroke="#475569"/>
-      <text x="${startX + 480}" y="147" fill="#e2e8f0" font-size="11" font-family="Inter, sans-serif">Visibilidad Nula (Oscuridad Total)</text>
+    <svg id="visTableSVG" xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="background:#3b4859;border-radius:12px;">
+      <!-- Título Superior -->
+      <rect x="220" y="18" width="540" height="38" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5"/>
+      <text x="490" y="42" fill="#0f172a" font-size="16" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">Condiciones Meteorológicas: Tabla de Visibilidad del Día "D"</text>
+
+      <!-- Leyenda Apilada Doctrinal -->
+      <rect x="385" y="66" width="210" height="22" fill="#fde047" stroke="#0f172a" stroke-width="1.2"/>
+      <text x="490" y="81" fill="#0f172a" font-size="11" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">BUENA VISIBILIDAD</text>
+      <rect x="385" y="88" width="210" height="22" fill="#94a3b8" stroke="#0f172a" stroke-width="1.2"/>
+      <text x="490" y="103" fill="#0f172a" font-size="11" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">VISIBILIDAD LIMITADA</text>
+      <rect x="385" y="110" width="210" height="22" fill="#0b132b" stroke="#0f172a" stroke-width="1.2"/>
+      <text x="490" y="125" fill="#ffffff" font-size="11" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">VISIBILIDAD NULA</text>
+
+      <!-- Subtítulo Día D -->
+      <text x="490" y="160" fill="#ef4444" font-size="17" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">DÍA "D" — ${dateVal}</text>
+
+      <!-- Franja Blanca de 24 Horas -->
+      <rect x="${stripX}" y="${stripY}" width="${stripW}" height="${stripH}" fill="#ffffff"/>
+      ${labels}${rects}${markers}
+
+      <!-- Tarjeta 1: Iluminación Solar -->
+      <rect x="${stripX + 18}" y="${cardY}" width="245" height="30" fill="#0f172a"/>
+      <text x="${stripX + 140}" y="${cardY + 20}" fill="#ffffff" font-size="12" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">ILUMINACIÓN SOLAR</text>
+      <rect x="${stripX + 18}" y="${cardY + 30}" width="245" height="32" fill="#fde047" stroke="#0f172a" stroke-width="1"/>
+      <text x="${stripX + 140}" y="${cardY + 51}" fill="#0f172a" font-size="12" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">ICNM: ${icnmStr}</text>
+      <rect x="${stripX + 18}" y="${cardY + 62}" width="245" height="32" fill="#fde047" stroke="#0f172a" stroke-width="1"/>
+      <text x="${stripX + 140}" y="${cardY + 83}" fill="#0f172a" font-size="12" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">FCNV: ${fcnvStr}</text>
+
+      <!-- Tarjeta 2: Iluminación Lunar -->
+      <rect x="330" y="${cardY}" width="320" height="44" fill="#0f172a"/>
+      <text x="490" y="${cardY + 19}" fill="#ffffff" font-size="12" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">ILUMINACIÓN LUNAR</text>
+      <text x="490" y="${cardY + 36}" fill="#38bdf8" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">${phaseUpper} DESDE ${dayRange}</text>
+      <rect x="330" y="${cardY + 44}" width="320" height="32" fill="#bfdbfe" stroke="#0f172a" stroke-width="1"/>
+      <text x="490" y="${cardY + 65}" fill="#0f172a" font-size="12" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">SALIDA: ${mRiseStr}</text>
+      <rect x="330" y="${cardY + 76}" width="320" height="32" fill="#bfdbfe" stroke="#0f172a" stroke-width="1"/>
+      <text x="490" y="${cardY + 97}" fill="#0f172a" font-size="12" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">PUESTA: ${mSetStr}</text>
+
+      <!-- Tarjeta 3: Otros Factores Meteorológicos -->
+      <rect x="690" y="${cardY}" width="245" height="30" fill="#0f172a"/>
+      <text x="812" y="${cardY + 20}" fill="#ffffff" font-size="12" font-weight="800" font-family="Inter, sans-serif" text-anchor="middle">Otros factores meteorológicos</text>
+      <rect x="690" y="${cardY + 30}" width="245" height="36" fill="#1d4ed8" stroke="#0f172a" stroke-width="1"/>
+      <text x="812" y="${cardY + 52}" fill="#ffffff" font-size="11" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">${fogText}</text>
+
+      ${winSvg}
     </svg>`;
 }
 

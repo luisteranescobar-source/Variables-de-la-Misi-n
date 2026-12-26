@@ -1,3 +1,21 @@
+
+function togglePresentationMode(forceState = null) {
+  const active = forceState !== null ? forceState : !document.body.classList.contains('presentation-mode');
+  document.body.classList.toggle('presentation-mode', active);
+  const ov = document.getElementById('presentationOverlay');
+  if (ov) ov.classList.toggle('hidden', !active);
+  const sub = document.getElementById('presSubtitle');
+  if (sub) {
+    const names = { terreno: 'ESTUDIO DE TERRENO (9 FACTORES)', ccmm: 'CONDICIONES METEOROLÓGICAS (CCMM)', coc: 'CALCO MODIFICADO DE OBSTÁCULOS COMBINADOS (CMOC)' };
+    sub.textContent = `MODO EXPOSICIÓN · ${names[state.activeTab] || 'CALCO TÁCTICO'} · ${dStr()}`;
+  }
+  setTimeout(() => {
+    refreshMapSize(state.terrainMap);
+    refreshMapSize(state.ccmmMap);
+    refreshMapSize(state.cmocMap);
+  }, 80);
+}
+
 // =========================================================================
 // APP.JS — Navegación, Panel Móvil y Enlaces de Eventos (v5)
 // =========================================================================
@@ -79,6 +97,9 @@ window.onload = function() {
   bindClick('btnLoadProject', () => document.getElementById('inputLoadProject').click());
   document.getElementById('inputLoadProject').addEventListener('change', (e) => { if (e.target.files[0]) loadProjectJSON(e.target.files[0]); e.target.value = ''; });
   bindClick('btnExportPDF', exportExecutivePDF);
+  bindClick('btnPresentationMode', () => togglePresentationMode(true));
+  bindClick('btnExitPresentation', () => togglePresentationMode(false));
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && document.body.classList.contains('presentation-mode')) togglePresentationMode(false); });
   bindClick('btnTopKMZ', () => {
     if (state.activeTab === 'coc') {
       const xml = kmlCM() + kmlDDAA() + kmlFire() + kmlKill() + kmlCover() + kmlPC();
@@ -194,7 +215,7 @@ window.onload = function() {
 
   // Interfaz 2: CCMM
   bindClick('btnRefreshCCMM', fetchCCMMData);
-  ['tbDate', 'tbICNM', 'tbFCNV', 'tbMoonPhase', 'tbDayRange', 'tbMoonRise', 'tbMoonSet', 'tbFogLabel', 'tbFogStart', 'tbFogEnd', 'tbFogActive'].forEach(id => {
+  ['tbDate', 'tbICNM', 'tbFCNV', 'tbMoonPhase', 'tbDayRange', 'tbMoonRise', 'tbMoonSet', 'tbFogLabel', 'tbFogStart', 'tbFogEnd', 'tbFogActive', 'tbShowWindows'].forEach(id => {
     document.getElementById(id).addEventListener('change', () => { rebuildVisibilityTable(); renderCCMMMatrix(); });
     document.getElementById(id).addEventListener('input', rebuildVisibilityTable);
   });

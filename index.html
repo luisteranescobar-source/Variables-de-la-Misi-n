@@ -182,6 +182,10 @@
           class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold cursor-pointer transition">
           PDF
         </button>
+        <button id="btnPresentationMode" type="button" title="Modo Exposición (Pantalla Completa)"
+          class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition">
+          ⛶ Exponer
+        </button>
       </div>
     </header>
 
@@ -658,10 +662,16 @@
               <input id="tbFogEnd" type="time" value="07:00" class="w-full bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-white font-mono-tac" />
             </div>
             <div class="col-span-2 flex items-end">
-              <label class="flex items-center gap-2 bg-obsidian-950 border border-slate-700/80 rounded-lg px-3 py-1.5 w-full cursor-pointer">
-                <input id="tbFogActive" type="checkbox" checked class="accent-amber-400" />
-                <span class="text-slate-300">Aplicar visibilidad reducida</span>
-              </label>
+              <div class="grid grid-cols-2 gap-1.5 w-full">
+                <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 cursor-pointer">
+                  <input id="tbFogActive" type="checkbox" checked class="accent-amber-400" />
+                  <span class="text-slate-300 text-[11px] truncate">Visib. reducida</span>
+                </label>
+                <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 cursor-pointer">
+                  <input id="tbShowWindows" type="checkbox" checked class="accent-emerald-400" />
+                  <span class="text-slate-300 text-[11px] truncate">Ventanas tácticas</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -871,6 +881,15 @@
                 <input id="inCustomRadius" type="number" value="1200" min="100" max="15000" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs font-mono-tac text-white" placeholder="Radio (m)" />
               </div>
               <div class="grid grid-cols-2 gap-1.5">
+                <select id="selFireSector" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-[11px] text-white" title="Cobertura angular">
+                  <option value="360" selected>Cobertura 360° (Círculo)</option>
+                  <option value="120">Sector Abanico 120°</option>
+                  <option value="90">Sector Abanico 90°</option>
+                  <option value="60">Sector Abanico 60°</option>
+                </select>
+                <input id="inFireAzimuth" type="number" value="0" min="0" max="359" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs font-mono-tac text-white" title="Dirección / Azimut del sector (0°=N, 90°=E, 180°=S, 270°=O)" placeholder="Azimut (°)" />
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
                 <button id="btnFireModeNormal" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-obsidian-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer transition">Alcance Normal</button>
                 <button id="btnFireModeRealistic" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/20 border border-rose-400/60 text-rose-200 cursor-pointer transition">Alcance Realista</button>
               </div>
@@ -1033,6 +1052,28 @@
         <button id="btnDeleteObra" type="button" class="px-3.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold cursor-pointer">Eliminar Obra</button>
         <button id="btnSaveEditObra" type="button" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer">Guardar Ficha</button>
       </div>
+    </div>
+  </div>
+
+
+  <!-- OVERLAY MODO EXPOSICIÓN (PANTALLA COMPLETA) -->
+  <div id="presentationOverlay" class="hidden fixed inset-0 pointer-events-none z-[3500]">
+    <div class="pointer-events-auto absolute top-3 left-14 bg-obsidian-950/92 backdrop-blur-md border border-emerald-500/40 rounded-xl px-4 py-2 shadow-2xl">
+      <div class="text-xs font-extrabold text-white tracking-wider">VARIABLES DE LA MISIÓN — ME 1-132 (PICB)</div>
+      <div id="presSubtitle" class="text-[10px] font-mono-tac text-emerald-400">MODO EXPOSICIÓN · CALCO TÁCTICO</div>
+    </div>
+    <button id="btnExitPresentation" type="button"
+      class="pointer-events-auto absolute top-3 right-14 px-3.5 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-500 border border-rose-300/60 text-white text-xs font-bold shadow-2xl cursor-pointer transition">
+      ✕ Salir Exposición (Esc)
+    </button>
+    <div class="pointer-events-auto absolute bottom-4 right-4 bg-obsidian-950/92 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 text-[10.5px] text-slate-200 shadow-2xl space-y-1.5 min-w-[205px]">
+      <div class="text-[9.5px] font-bold uppercase tracking-wider text-amber-400 border-b border-slate-800 pb-1">Leyenda Táctica</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-emerald-500 inline-block"></span> Terreno Adecuado</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-amber-500 inline-block"></span> Terreno Restrictivo</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-rose-500 inline-block"></span> Terreno Impeditivo</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-0.5 bg-blue-500 inline-block"></span> CM / DDAA Propias</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-0.5 bg-sky-400 border-b border-dashed border-sky-200 inline-block"></span> Líneas de Fe (Crestas)</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-teal-500/80 inline-block"></span> Abrigos / Desenfilada</div>
     </div>
   </div>
 

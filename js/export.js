@@ -282,7 +282,10 @@ const kmlFire = () => {
       const ovXml = b ? `<GroundOverlay><name>${escXml(f.name)} (Área Visible)</name><Icon><href>files/tiro_${i}.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>` : '';
       const ptLabel = f.pointType || (/visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro');
       const ptXml = `<Placemark><name>${escXml(ptLabel)} — ${escXml(f.name)}</name><Point><coordinates>${f.lng.toFixed(6)},${f.lat.toFixed(6)},0</coordinates></Point></Placemark>`;
-      const ringXml = `<Placemark><name>${escXml(f.name)} (Rango ${f.radiusM}m)</name><styleUrl>#${f.side}Style</styleUrl><LineString><coordinates>${circleToKmlCoords(f.lat, f.lng, f.radiusM)}</coordinates></LineString></Placemark>`;
+      const ringCoords = (f.sectorDeg && f.sectorDeg < 360 && typeof buildSectorPolygonCoords === 'function')
+        ? coordsToKml(buildSectorPolygonCoords(f.lat, f.lng, f.radiusM, f.azimuthDeg || 0, f.sectorDeg), false)
+        : circleToKmlCoords(f.lat, f.lng, f.radiusM);
+      const ringXml = `<Placemark><name>${escXml(f.name)} (Rango ${f.radiusM}m${(f.sectorDeg && f.sectorDeg < 360) ? ` Sector ${f.sectorDeg}°` : ''})</name><styleUrl>#${f.side}Style</styleUrl><LineString><coordinates>${ringCoords}</coordinates></LineString></Placemark>`;
       return ptXml + ovXml + ringXml;
     }).join('')}</Folder>`;
   }

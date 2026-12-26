@@ -395,17 +395,48 @@ function rebuildAllDdaaGeometries() {
     const rightOuter = [lastB.head.wingLeft, lastB.head.tip, lastB.head.wingRight, ...[...lastB.brWalls.right].reverse(), ...[...trunkWalls.right].reverse().slice(1)];
     lastB.d.polylines.push(rightOuter);
 
-    // Uniones en V internas entre cada par consecutivo de ramas (sin cruzar el tronco)
+    // Uniones en V internas entre cada par consecutivo de ramas (intersección exacta en ENU, cero cruces)
+    const intersectRays2D = (a1, a2, b1, b2) => {
+      const r = a1;
+      const p1 = { x: 0, y: 0 };
+      const p2 = latLngDeltaM(r, a2);
+      const q1 = latLngDeltaM(r, b1);
+      const q2 = latLngDeltaM(r, b2);
+      const rdx = p2.dx - p1.x, rdy = p2.dy - p1.y;
+      const sdx = q2.dx - q1.dx, sdy = q2.dy - q1.dy;
+      const denom = rdx * sdy - rdy * sdx;
+      if (Math.abs(denom) < 1e-4) return null;
+      const t = ((q1.dx - p1.x) * sdy - (q1.dy - p1.y) * sdx) / denom;
+      return offsetLatLngM(r.lat, r.lng, rdx * t, rdy * t);
+    };
+
     for (let k = 0; k < branches.length - 1; k++) {
       const bLeft = branches[k];
       const bRight = branches[k + 1];
-      // Punto de encuentro interior (crotch V) un poco adelante de forkPt
-      const pL = bLeft.brWalls.right[1] || bLeft.brWalls.right[0];
-      const pR = bRight.brWalls.left[1] || bRight.brWalls.left[0];
-      const vPt = { lat: (pL.lat + pR.lat) / 2, lng: (pL.lng + pR.lng) / 2 };
+      const rw = bLeft.brWalls.right;
+      const lw = bRight.brWalls.left;
+      // Tomar segmentos ya separados (desde el tercio medio hacia el origen) para intersectar limpiamente
+      const iL = Math.min(rw.length - 1, Math.max(1, Math.floor(rw.length * 0.35)));
+      const iR = Math.min(lw.length - 1, Math.max(1, Math.floor(lw.length * 0.35)));
+      let vPt = intersectRays2D(rw[iL], rw[Math.max(0, iL - 1)], lw[iR], lw[Math.max(0, iR - 1)]);
+      if (!vPt || haversineM(forkPt.lat, forkPt.lng, vPt.lat, vPt.lng) > trunk.halfW * 2.4) {
+        // Respaldo seguro sobre la bisectriz hacia adelante
+        vPt = offsetLatLngM(forkPt.lat, forkPt.lng, tUx * (trunk.halfW * 0.65), tUy * (trunk.halfW * 0.65));
+      }
+      // Recortar cualquier punto de las paredes internas que quede detrás de vPt
+      const trimAfterV = (pts) => {
+        const res = [];
+        for (let idx = 0; idx < pts.length; idx++) {
+          const dv = latLngDeltaM(vPt, pts[idx]);
+          if (dv.dx * tUx + dv.dy * tUy > 120) res.push(pts[idx]);
+        }
+        return res;
+      };
+      const cleanLeftInner = trimAfterV(rw);
+      const cleanRightInner = trimAfterV(lw);
 
-      const innerLeftWall = [bLeft.head.wingRight, ...[...bLeft.brWalls.right.slice(1)].reverse(), vPt];
-      const innerRightWall = [vPt, ...bRight.brWalls.left.slice(1), bRight.head.wingLeft];
+      const innerLeftWall = [bLeft.head.wingRight, ...[...cleanLeftInner].reverse(), vPt];
+      const innerRightWall = [vPt, ...cleanRightInner, bRight.head.wingLeft];
 
       bLeft.d.polylines.push(innerLeftWall);
       bRight.d.polylines.push(innerRightWall);
@@ -854,6 +885,31 @@ function renderPeaksAndRidges() {
 // =========================================================================
 // MOTOR DE LÍNEA DE VISTA REAL (VIEWSHED PÍXEL A PÍXEL) + MODO NORMAL/REALISTA
 // =========================================================================
+
+// --- UTILIDADES DE SECTOR DE TIRO (ABANICO) ---
+function bearingDegFromTo(lat1, lng1, lat2, lng2) {
+  const d = latLngDeltaM({ lat: lat1, lng: lng1 }, { lat: lat2, lng: lng2 });
+  return (Math.atan2(d.dx, d.dy) * 180 / Math.PI + 360) % 360;
+}
+
+function isAngleInSector(bearing, azimuthDeg, sectorDeg) {
+  if (!sectorDeg || sectorDeg >= 360) return true;
+  let diff = Math.abs(bearing - azimuthDeg) % 360;
+  if (diff > 180) diff = 360 - diff;
+  return diff <= (sectorDeg / 2);
+}
+
+function buildSectorPolygonCoords(lat, lng, radiusM, azimuthDeg, sectorDeg, steps = 28) {
+  const pts = [{ lat, lng }];
+  const startA = azimuthDeg - sectorDeg / 2;
+  for (let i = 0; i <= steps; i++) {
+    const ang = (startA + (sectorDeg * i) / steps) * Math.PI / 180;
+    pts.push(offsetLatLngM(lat, lng, Math.sin(ang) * radiusM, Math.cos(ang) * radiusM));
+  }
+  pts.push({ lat, lng });
+  return pts;
+}
+
 function setFireViewMode(mode) {
   state.fireViewMode = mode;
   const btnN = document.getElementById('btnFireModeNormal');
@@ -888,7 +944,7 @@ function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM
 }
 
 function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
-  const { hObsAdd = 3.5, hTgtAdd = 2.0, clearanceM = 5.0, gridMax = 180, clipToAO = false } = opts;
+  const { hObsAdd = 3.5, hTgtAdd = 2.0, clearanceM = 5.0, gridMax = 180, clipToAO = false, sectorDeg = 360, azimuthDeg = 0 } = opts;
   const s0 = sampleDEMAt(oLat, oLng);
   const dLat = radiusM / 111320;
   const dLng = radiusM / (111320 * Math.cos(oLat * Math.PI / 180));
@@ -916,6 +972,7 @@ function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
       const lng = west + (px / (outW - 1)) * (east - west);
       const dist = haversineM(oLat, oLng, lat, lng);
       if (dist > radiusM) continue;
+      if (sectorDeg < 360 && dist > 15 && !isAngleInSector(bearingDegFromTo(oLat, oLng, lat, lng), azimuthDeg, sectorDeg)) continue;
       if (clipToAO && state.vertices.length >= 3 && !pointInPolygon(lat, lng, state.vertices)) continue;
       if (!hasDem) { mask[py * outW + px] = 1; continue; }
       const sTgt = sampleDEMAt(lat, lng);
@@ -942,7 +999,7 @@ function buildMaskOverlayData(grid, rgb, alphaVal, targetMaskVal = 1) {
 }
 
 function rebuildFireItemViewshed(f) {
-  const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
+  const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false, sectorDeg: f.sectorDeg || 360, azimuthDeg: f.azimuthDeg || 0 });
   const rgb = f.side === 'blue' ? [56, 189, 248] : [248, 113, 113];
   f.grid = grid;
   f.overlay = buildMaskOverlayData(grid, rgb, 125, 1);
@@ -955,7 +1012,9 @@ function placeFireViewshed(lat, lng) {
   const isObs = /visor|observaci|binocul/i.test(label);
   const pointType = isObs ? 'Punto de Observación' : 'Punto de Tiro';
 
-  const item = { id: 'ct_' + Date.now(), name: label, pointType, side: state.cmocSide, lat, lng, radiusM };
+  const sectorDeg = Number(document.getElementById('selFireSector')?.value) || 360;
+  const azimuthDeg = ((Number(document.getElementById('inFireAzimuth')?.value) || 0) % 360 + 360) % 360;
+  const item = { id: 'ct_' + Date.now(), name: label, pointType, side: state.cmocSide, lat, lng, radiusM, sectorDeg, azimuthDeg };
   rebuildFireItemViewshed(item);
   state.fireItems.push(item);
   computeKillZones();
@@ -994,7 +1053,8 @@ function computeKillZones() {
       let visCnt = 0;
       for (const f of state.fireItems) {
         if (isNormal) {
-          if (haversineM(f.lat, f.lng, lat, lng) <= f.radiusM) {
+          const dist = haversineM(f.lat, f.lng, lat, lng);
+          if (dist <= f.radiusM && isAngleInSector(bearingDegFromTo(f.lat, f.lng, lat, lng), f.azimuthDeg || 0, f.sectorDeg || 360)) {
             visCnt++;
             if (visCnt >= 2) break;
           }
@@ -1053,19 +1113,25 @@ function renderFireAndKillZones() {
     const col = f.side === 'blue' ? '#38bdf8' : '#f87171';
     const delFn = () => { state.fireItems.splice(idx, 1); computeKillZones(); renderFireAndKillZones(); };
 
-    // Halo dorado si está iluminado desde la lista
+    const secDeg = f.sectorDeg || 360;
+    const azDeg = f.azimuthDeg || 0;
+    const secPts = secDeg < 360 ? buildSectorPolygonCoords(f.lat, f.lng, f.radiusM, azDeg, secDeg) : null;
+
     if (isHl) {
-      L.circle([f.lat, f.lng], { radius: f.radiusM, color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
+      if (secPts) L.polygon(secPts.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
+      else L.circle([f.lat, f.lng], { radius: f.radiusM, color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
     }
 
-    const ring = L.circle([f.lat, f.lng], {
-      radius: f.radiusM,
+    const ringOpts = {
       color: isHl ? '#fef08a' : col,
       weight: isHl ? 3 : (isNormal ? 2.2 : 1.8),
       dashArray: isNormal ? '' : '6,5',
       fillColor: col,
       fillOpacity: isNormal ? 0.24 : 0.0
-    }).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m)`).addTo(state.cmocGroups.fire);
+    };
+    const ring = secPts
+      ? L.polygon(secPts.map(p => [p.lat, p.lng]), ringOpts).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m · Sector ${secDeg}° Az ${azDeg}°)`).addTo(state.cmocGroups.fire)
+      : L.circle([f.lat, f.lng], { radius: f.radiusM, ...ringOpts }).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m)`).addTo(state.cmocGroups.fire);
     attachCmocEraser(ring, delFn, f.name);
 
     if (!isNormal && f.overlay && f.overlay.dataUrl) {
@@ -1127,7 +1193,7 @@ function renderFireList() {
         <span onclick="event.stopPropagation(); editFireItem(${i})" title="Clic en el nombre para editar" class="truncate font-semibold underline decoration-dotted underline-offset-2 hover:text-white ${isHl ? 'text-amber-200' : (f.side === 'blue' ? 'text-sky-300' : 'text-rose-300')}">${f.pointType}: ${f.name}</span>
         <button type="button" onclick="event.stopPropagation(); deleteFireItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer shrink-0 ml-1">✕</button>
       </div>
-      <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m</div>
+      <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m${(f.sectorDeg && f.sectorDeg < 360) ? ` · ${f.sectorDeg}° Az ${f.azimuthDeg || 0}°` : ''}</div>
     </div>`;
   }).join('');
 }
@@ -1141,6 +1207,12 @@ window.editFireItem = (i) => {
   }
   const nr = prompt('Alcance / Radio (m):', f.radiusM);
   if (nr !== null && !isNaN(Number(nr)) && Number(nr) >= 100) f.radiusM = Number(nr);
+  const ns = prompt('Cobertura angular (360, 120, 90, 60):', f.sectorDeg || 360);
+  if (ns !== null && !isNaN(Number(ns)) && Number(ns) >= 15) f.sectorDeg = Math.min(360, Number(ns));
+  if ((f.sectorDeg || 360) < 360) {
+    const na = prompt('Azimut / Dirección (0°=N, 90°=E, 180°=S, 270°=O):', f.azimuthDeg || 0);
+    if (na !== null && !isNaN(Number(na))) f.azimuthDeg = ((Number(na) % 360) + 360) % 360;
+  }
   rebuildFireItemViewshed(f);
   computeKillZones();
   renderFireAndKillZones();
