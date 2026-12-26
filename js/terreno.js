@@ -17,6 +17,7 @@ function initTerrainMap() {
   state.locGroup       = L.layerGroup().addTo(map);
   state.roadsGroup     = L.layerGroup().addTo(map);
   state.ccmmFxGroup    = L.layerGroup().addTo(map);
+  state.cocGroup       = L.layerGroup().addTo(map);
 
   map.on('mousemove', (e) => {
     const { lat, lng } = e.latlng;
@@ -63,6 +64,7 @@ function initTerrainMap() {
     else if (state.drawMode === 'loc') addDraftPoint('loc', lat, lng, '#f43f5e');
     else if (state.drawMode === 'road') addDraftPoint('road', lat, lng, '#f59e0b');
     else if (state.drawMode === 'ccmm_fx') addDraftPoint('ccmm_fx', lat, lng, '#38bdf8');
+    else if (state.drawMode === 'profile_a' || state.drawMode === 'profile_b') handleProfileClick(lat, lng);
   });
 
   state.terrainMap = map;
@@ -77,7 +79,7 @@ function setTerrainDrawMode(mode) {
 
   const mapEl = document.getElementById('terrainMap');
   const banner = document.getElementById('terrainBanner');
-  ['btnDrawAO', 'btnDrawAOFreehand', 'btnDrawVeg', 'btnDrawSoil', 'btnDrawHydro', 'btnDrawObra', 'btnDrawLoc', 'btnDrawRoad', 'btnDrawCcmmFx', 'btnEraseTerrain']
+  ['btnDrawAO', 'btnDrawAOFreehand', 'btnDrawVeg', 'btnDrawSoil', 'btnDrawHydro', 'btnDrawObra', 'btnDrawLoc', 'btnDrawRoad', 'btnDrawCcmmFx', 'btnEraseTerrain', 'btnElevationProfile']
     .forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
 
   if (state.drawMode === 'none') {
@@ -89,7 +91,7 @@ function setTerrainDrawMode(mode) {
     const mapBtn = {
       ao: 'btnDrawAO', ao_freehand: 'btnDrawAOFreehand', veg: 'btnDrawVeg',
       soil: 'btnDrawSoil', hydro: 'btnDrawHydro', obra: 'btnDrawObra',
-      loc: 'btnDrawLoc', road: 'btnDrawRoad', ccmm_fx: 'btnDrawCcmmFx', erase: 'btnEraseTerrain'
+      loc: 'btnDrawLoc', road: 'btnDrawRoad', ccmm_fx: 'btnDrawCcmmFx', erase: 'btnEraseTerrain', profile_a: 'btnElevationProfile', profile_b: 'btnElevationProfile'
     };
     const texts = {
       ao: 'TRAZADO AO (PUNTOS): Clic en el mapa para agregar vértices',
@@ -101,7 +103,9 @@ function setTerrainDrawMode(mode) {
       loc: 'LOCALIDAD: Clic para marcar el perímetro urbano y pulsa "Finalizar"',
       road: 'VÍA MANUAL: Clic a lo largo de la ruta y pulsa "Finalizar"',
       ccmm_fx: 'EFECTO CCMM: Clic para marcar zona inundada/enlodada y pulsa "Finalizar"',
-      erase: 'MODO BORRADOR: Haz clic sobre cualquier elemento (río, vía, puente, zona...) para eliminarlo (o clic derecho en cualquier momento)'
+      erase: 'MODO BORRADOR: Haz clic sobre cualquier elemento (río, vía, puente, zona...) para eliminarlo (o clic derecho en cualquier momento)',
+      profile_a: 'PERFIL DE ELEVACIÓN: Clic en el punto inicial (A) del corte topográfico',
+      profile_b: 'PERFIL DE ELEVACIÓN: Clic en el punto final (B) para generar el corte'
     };
     document.getElementById(mapBtn[state.drawMode])?.classList.add('tool-active');
     banner.textContent = texts[state.drawMode];
@@ -1155,3 +1159,158 @@ window.editCcmmFxItem = (i) => {
   renderCcmmFxLayers();
 };
 window.deleteCcmmFxItem = (i) => { state.ccmmFxPolys.splice(i, 1); renderCcmmFxLayers(); };
+
+// =========================================================================
+// V14: CALCO DE OBSTÁCULOS COMBINADOS (COC) EN 1 CLIC (FUSIÓN IMPEDITIVO)
+// =========================================================================
+function toggleCombinedCOC() {
+  state.cocOverlayActive = !state.cocOverlayActive;
+  const btn = document.getElementById('btnToggleCOC');
+  if (btn) {
+    btn.classList.toggle('tool-active', state.cocOverlayActive);
+    btn.textContent = state.cocOverlayActive ? '◈ COC Activo (Ocultar)' : '◈ Calco COC';
+  }
+  if (!state.cocGroup) return;
+  state.cocGroup.clearLayers();
+  if (!state.cocOverlayActive) {
+    showToast('Calco COC ocultado.', 'info');
+    return;
+  }
+
+  let count = 0;
+  // 1. Relieve Impeditivo (DEM)
+  if (state.dem && state.reliefSplitUrls.impeditivo) {
+    const b = state.dem.bounds;
+    L.imageOverlay(state.reliefSplitUrls.impeditivo, [[b.south, b.west], [b.north, b.east]], { opacity: 0.82, interactive: false }).addTo(state.cocGroup);
+    count++;
+  }
+  const cocPolyStyle = { color: '#dc2626', weight: 2, fillColor: '#ef4444', fillOpacity: 0.45, dashArray: '4,3' };
+  // 2. Vegetación Impeditiva
+  state.vegPolys.filter(v => v.cls === 'impeditivo').forEach(v => {
+    L.polygon(v.coords.map(p => [p.lat, p.lng]), cocPolyStyle).bindTooltip(`COC Impeditivo (Veg): ${v.vegType}`).addTo(state.cocGroup);
+    count++;
+  });
+  // 3. Suelo Impeditivo
+  state.soilPolys.filter(s => s.cls === 'impeditivo').forEach(s => {
+    L.polygon(s.coords.map(p => [p.lat, p.lng]), cocPolyStyle).bindTooltip(`COC Impeditivo (Suelo): ${s.soilType}`).addTo(state.cocGroup);
+    count++;
+  });
+  // 4. Hidrografía Impeditiva
+  state.hydroData.filter(h => h.cls === 'impeditivo').forEach(h => {
+    if (h.kind === 'lake') L.polygon(h.coords.map(p => [p.lat, p.lng]), cocPolyStyle).bindTooltip(`COC Impeditivo (Hidro): ${h.name}`).addTo(state.cocGroup);
+    else L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: '#ef4444', weight: 4.5, opacity: 0.9 }).bindTooltip(`COC Impeditivo (Río): ${h.name}`).addTo(state.cocGroup);
+    count++;
+  });
+  // 5. Localidades (todas son Impeditivo ME 1-132)
+  state.locPolys.forEach(l => {
+    L.polygon(l.coords.map(p => [p.lat, p.lng]), cocPolyStyle).bindTooltip(`COC Impeditivo (Localidad): ${l.name}`).addTo(state.cocGroup);
+    count++;
+  });
+  // 6. Zonas Inundadas por CCMM
+  state.ccmmFxPolys.filter(fx => fx.kind === 'inundada').forEach(fx => {
+    L.polygon(fx.coords.map(p => [p.lat, p.lng]), cocPolyStyle).bindTooltip(`COC Impeditivo (CCMM): ${fx.name}`).addTo(state.cocGroup);
+    count++;
+  });
+
+  if (count === 0) {
+    showToast('No hay obstáculos impeditivos cargados aún (analiza el Relieve DEM o detecta Localidades/Ríos).', 'warn');
+  } else {
+    showToast(`Calco COC generado: ${count} capas/elementos impeditivos fusionados.`, 'success');
+  }
+}
+
+// =========================================================================
+// V14: PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO DEM)
+// =========================================================================
+function startElevationProfile() {
+  if (!state.dem) return showToast('Primero ejecuta "Analizar Relieve (DEM)" en 1. Terreno.', 'warn');
+  state.profileStartPt = null;
+  setTerrainDrawMode('profile_a');
+}
+
+function handleProfileClick(lat, lng) {
+  if (state.drawMode === 'profile_a') {
+    state.profileStartPt = { lat, lng };
+    state.drawMode = 'profile_b';
+    document.getElementById('terrainBanner').textContent = 'PERFIL DE ELEVACIÓN: Clic en el punto final (B) para generar el corte';
+    if (state.profileLayer && state.terrainMap) { state.terrainMap.removeLayer(state.profileLayer); state.profileLayer = null; }
+    state.profileLayer = L.circleMarker([lat, lng], { radius: 6, color: '#38bdf8', fillColor: '#0ea5e9', fillOpacity: 1 }).addTo(state.terrainMap);
+  } else if (state.drawMode === 'profile_b' && state.profileStartPt) {
+    const a = state.profileStartPt, b = { lat, lng };
+    setTerrainDrawMode('none');
+    if (state.profileLayer && state.terrainMap) state.terrainMap.removeLayer(state.profileLayer);
+    const grp = L.layerGroup();
+    L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#38bdf8', weight: 3.5, dashArray: '6,4' }).addTo(grp);
+    L.circleMarker([a.lat, a.lng], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindTooltip('Inicio (A)').addTo(grp);
+    L.circleMarker([b.lat, b.lng], { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindTooltip('Fin (B)').addTo(grp);
+    state.profileLayer = grp.addTo(state.terrainMap);
+    renderElevationProfileModal(a, b);
+  }
+}
+
+function renderElevationProfileModal(a, b) {
+  const totalDistM = haversineM(a.lat, a.lng, b.lat, b.lng);
+  if (totalDistM < 20) return showToast('Los puntos A y B están muy cerca.', 'warn');
+  const samples = 60;
+  const pts = [];
+  let minE = Infinity, maxE = -Infinity, maxSlope = 0;
+
+  for (let i = 0; i <= samples; i++) {
+    const frac = i / samples;
+    const lat = a.lat + (b.lat - a.lat) * frac;
+    const lng = a.lng + (b.lng - a.lng) * frac;
+    const s = sampleDEMAt(lat, lng);
+    const elev = s ? s.elev : 0;
+    const sl = s ? s.slope : 0;
+    if (elev < minE) minE = elev;
+    if (elev > maxE) maxE = elev;
+    if (sl > maxSlope) maxSlope = sl;
+    pts.push({ d: totalDistM * frac, elev });
+  }
+
+  const deltaH = Math.abs(pts[pts.length - 1].elev - pts[0].elev);
+  const avgSlope = (deltaH / totalDistM) * 100;
+  document.getElementById('profileMeta').textContent =
+    `Distancia: ${(totalDistM / 1000).toFixed(2)} km | Cota A: ${Math.round(pts[0].elev)}m → B: ${Math.round(pts[pts.length - 1].elev)}m | ΔH: ${Math.round(deltaH)}m | Pend. Media: ${avgSlope.toFixed(1)}% · Máx: ${maxSlope.toFixed(1)}%`;
+
+  const W = 680, H = 220, padL = 48, padR = 20, padT = 20, padB = 32;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const eSpan = Math.max(20, maxE - minE);
+  const eBase = minE - eSpan * 0.08;
+  const eTop = maxE + eSpan * 0.08;
+
+  const toX = (d) => padL + (d / totalDistM) * plotW;
+  const toY = (e) => padT + plotH - ((e - eBase) / (eTop - eBase)) * plotH;
+
+  const lineCoords = pts.map(p => `${toX(p.d).toFixed(1)},${toY(p.elev).toFixed(1)}`).join(' ');
+  const areaCoords = `${toX(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${lineCoords} ${toX(totalDistM).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+  let gridSvg = '';
+  for (let g = 0; g <= 4; g++) {
+    const gy = padT + (plotH * g) / 4;
+    const ge = Math.round(eTop - ((eTop - eBase) * g) / 4);
+    gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#1e293b" stroke-width="1"/>`;
+    gridSvg += `<text x="${padL - 6}" y="${gy + 4}" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="end">${ge}m</text>`;
+  }
+  for (let g = 0; g <= 4; g++) {
+    const gx = padL + (plotW * g) / 4;
+    const gd = ((totalDistM * g) / 4000).toFixed(2);
+    gridSvg += `<text x="${gx}" y="${H - 10}" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">${gd} km</text>`;
+  }
+
+  document.getElementById('profileSvgBox').innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:#05080f;border-radius:8px;width:100%;height:auto;">
+      ${gridSvg}
+      <polygon points="${areaCoords}" fill="rgba(56, 189, 248, 0.22)"/>
+      <polyline points="${lineCoords}" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
+      <circle cx="${toX(0)}" cy="${toY(pts[0].elev)}" r="4.5" fill="#10b981" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="${toX(totalDistM)}" cy="${toY(pts[pts.length - 1].elev)}" r="4.5" fill="#f43f5e" stroke="#fff" stroke-width="1.5"/>
+    </svg>`;
+  document.getElementById('modalProfile').classList.remove('hidden');
+}
+
+function clearElevationProfile() {
+  if (state.profileLayer && state.terrainMap) { state.terrainMap.removeLayer(state.profileLayer); state.profileLayer = null; }
+  state.profileStartPt = null;
+  document.getElementById('modalProfile').classList.add('hidden');
+}

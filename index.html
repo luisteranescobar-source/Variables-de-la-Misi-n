@@ -194,12 +194,24 @@
     <!-- ===================================================================== -->
     <section id="viewTerreno" class="tab-view">
             <aside id="terrainSidebar" class="sidebar">
-        <div class="px-3 pt-2.5 pb-2 bg-obsidian-950/90 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">9 Factores ME 1-132</span>
-          <button id="btnEraseTerrain" type="button" title="Haz clic en cualquier elemento del mapa para borrarlo (o usa clic derecho)"
-            class="px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold cursor-pointer transition">
-            ⌫ Borrador
-          </button>
+        <div class="px-3 pt-2.5 pb-2 bg-obsidian-950/90 border-b border-slate-800 space-y-1.5 shrink-0">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">9 Factores ME 1-132</span>
+            <button id="btnEraseTerrain" type="button" title="Haz clic en cualquier elemento del mapa para borrarlo (o usa clic derecho)"
+              class="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[10.5px] font-semibold cursor-pointer transition">
+              ⌫ Borrador
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btnToggleCOC" type="button" title="Fusiona en una sola capa todo lo Impeditivo (Relieve, Veg, Suelo, Hidro, Localidades, Inundaciones)"
+              class="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[11px] font-bold cursor-pointer transition">
+              ◈ Calco COC
+            </button>
+            <button id="btnElevationProfile" type="button" title="Traza una línea entre 2 puntos para ver el perfil topográfico de elevación y pendiente"
+              class="py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-[11px] font-bold cursor-pointer transition">
+              ⛰ Perfil DEM
+            </button>
+          </div>
         </div>
         <div class="p-3 space-y-2.5">
 
@@ -805,9 +817,16 @@
         <!-- Matriz Semáforo -->
         <div class="bg-obsidian-900 border border-slate-800 rounded-xl p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-bold text-white">Matriz Semáforo de Efectos de las CCMM (ME 1-132)</h3>
-            <span class="text-[11px] font-mono-tac text-slate-400">Verde: Favorable · Amarillo: Marginal · Rojo: Desfavorable</span>
+            <div>
+              <h3 class="text-sm font-bold text-white">Matriz Semáforo de Efectos de las CCMM (ME 1-132)</h3>
+              <span class="text-[11px] font-mono-tac text-slate-400">Verde: Favorable · Amarillo: Marginal · Rojo: Desfavorable</span>
+            </div>
+            <button id="btnCopyCcmmReport" type="button"
+              class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition">
+              📋 Copiar Redacción Doctrinal
+            </button>
           </div>
+          <div id="ccmmReportBox" class="hidden bg-obsidian-950 border border-slate-700/80 rounded-lg p-3 text-xs text-slate-200 leading-relaxed font-sans whitespace-pre-line"></div>
           <div class="overflow-x-auto">
             <table class="w-full text-xs text-left border-collapse">
               <thead>
@@ -897,6 +916,10 @@
                   <div class="text-center italic py-1 text-slate-500">Sin DDAA creadas</div>
                 </div>
               </div>
+              <button id="btnCompareDDAA" type="button"
+                class="w-full py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/45 text-indigo-200 text-xs font-bold cursor-pointer transition">
+                📊 Tabla Comparativa de DDAA (ME 1-132)
+              </button>
               <div class="grid grid-cols-2 gap-1.5">
                 <button id="btnClearCM" type="button" class="py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer">Limpiar</button>
                 <button id="btnExportCMKMZ" type="button" class="py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">KMZ CM/DDAA</button>
@@ -1134,6 +1157,55 @@
       <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-rose-600/80 border border-rose-400 inline-block"></span> Zona de Muerte</div>
       <div class="flex items-center gap-2"><span class="w-3 h-2 rounded-sm bg-teal-500/80 inline-block"></span> Abrigos / Desenfilada</div>
       <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-yellow-200 border border-red-700 text-red-900 font-bold text-[8px] inline-flex items-center justify-center">1</span> Puntos Críticos (PC)</div>
+    </div>
+  </div>
+
+
+  <!-- MODAL PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO) -->
+  <div id="modalProfile" class="hidden fixed inset-0 z-[4000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-obsidian-900 border border-slate-700 rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-sky-400">PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO DEM)</h3>
+          <div id="profileMeta" class="text-[11px] font-mono-tac text-slate-400 mt-0.5">Distancia: -- km | ΔH: -- m | Pendiente Máx: --%</div>
+        </div>
+        <button id="btnCloseProfile" type="button" class="text-slate-400 hover:text-white text-lg font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="profileSvgBox" class="w-full overflow-x-auto bg-obsidian-950 border border-slate-800 rounded-xl p-3"></div>
+      <div class="flex justify-between items-center text-[11px] text-slate-400">
+        <span>Útil para identificar crestas topográficas vs. crestas militares, desenfiladas y líneas de vista.</span>
+        <button id="btnClearProfile" type="button" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold cursor-pointer">Limpiar Corte</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TABLA COMPARATIVA DE DDAA (ME 1-132) -->
+  <div id="modalCompareDDAA" class="hidden fixed inset-0 z-[4000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-obsidian-900 border border-slate-700 rounded-2xl max-w-4xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-indigo-300">TABLA COMPARATIVA DE DIRECCIONES DE APROXIMACIÓN (ME 1-132)</h3>
+          <p class="text-[11px] text-slate-400">Evaluación doctrinal automática de longitud, ancho libre, obstáculos, Puntos Críticos y cubiertas/abrigos.</p>
+        </div>
+        <button id="btnCloseCompareDDAA" type="button" class="text-slate-400 hover:text-white text-lg font-bold cursor-pointer">✕</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="bg-obsidian-950 text-slate-400 border-b border-slate-800 text-[10.5px] uppercase tracking-wider">
+              <th class="p-2.5">DDAA</th>
+              <th class="p-2.5">Corredores</th>
+              <th class="p-2.5">Longitud Est.</th>
+              <th class="p-2.5">Ancho Mín / Máx</th>
+              <th class="p-2.5">Puntos Críticos Cercanos</th>
+              <th class="p-2.5">Cubiertas / Abrigos</th>
+              <th class="p-2.5">Evaluación</th>
+            </tr>
+          </thead>
+          <tbody id="compareDDAABody" class="divide-y divide-slate-800/80 font-mono-tac"></tbody>
+        </table>
+      </div>
+      <div id="compareDDAAConclusion" class="bg-indigo-500/10 border border-indigo-500/35 rounded-xl p-3 text-xs text-indigo-200 leading-relaxed"></div>
     </div>
   </div>
 

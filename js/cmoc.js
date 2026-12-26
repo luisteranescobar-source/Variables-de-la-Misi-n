@@ -929,7 +929,11 @@ function setFireViewMode(mode) {
   }
   computeKillZones();
   renderFireAndKillZones();
-  showToast(`Modo cambiado a: ${mode === 'normal' ? 'Alcance Normal (Círculos completos)' : 'Alcance Realista (Relieve DEM)'}.`, 'info');
+  if (mode === 'realistic' && !state.dem) {
+    showToast('Sin DEM cargado: ejecuta "Analizar Relieve (DEM)" en 1. Terreno para que el Alcance Realista calcule sombras del relieve.', 'warn');
+  } else {
+    showToast(`Modo cambiado a: ${mode === 'normal' ? 'Alcance Normal (Círculos completos)' : 'Alcance Realista (Relieve DEM)'}.`, 'info');
+  }
 }
 
 function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM = 4.5) {
@@ -1024,7 +1028,11 @@ function placeFireViewshed(lat, lng) {
   state.fireItems.push(item);
   computeKillZones();
   renderFireAndKillZones();
-  showToast(`${pointType} colocado (${radiusM} m).`, 'success');
+  if (state.fireViewMode === 'realistic' && !state.dem) {
+    showToast(`${pointType} colocado (Sin DEM: analiza el Relieve en 1. Terreno para sombras reales).`, 'warn');
+  } else {
+    showToast(`${pointType} colocado (${radiusM} m).`, 'success');
+  }
 }
 
 function computeKillZones() {
@@ -1122,9 +1130,11 @@ function renderFireAndKillZones() {
     const azDeg = f.azimuthDeg || 0;
     const secPts = secDeg < 360 ? buildSectorPolygonCoords(f.lat, f.lng, f.radiusM, azDeg, secDeg) : null;
 
+    f._hlLayer = null;
     if (isHl) {
-      if (secPts) L.polygon(secPts.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
-      else L.circle([f.lat, f.lng], { radius: f.radiusM, color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
+      f._hlLayer = secPts
+        ? L.polygon(secPts.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire)
+        : L.circle([f.lat, f.lng], { radius: f.radiusM, color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
     }
 
     const ringOpts = {
@@ -1137,6 +1147,7 @@ function renderFireAndKillZones() {
     const ring = secPts
       ? L.polygon(secPts.map(p => [p.lat, p.lng]), ringOpts).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m · Sector ${secDeg}° Az ${azDeg}°)`).addTo(state.cmocGroups.fire)
       : L.circle([f.lat, f.lng], { radius: f.radiusM, ...ringOpts }).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m)`).addTo(state.cmocGroups.fire);
+    f._ringLayer = ring;
     attachCmocEraser(ring, delFn, f.name);
 
     if (!isNormal && f.overlay && f.overlay.dataUrl) {
@@ -1175,6 +1186,17 @@ function renderFireAndKillZones() {
         })
       }).bindTooltip('Arrastra para girar la dirección (Azimut) del sector de tiro 360°').addTo(state.cmocGroups.fire);
 
+      f._rotHandle = rotHandle;
+      rotHandle.on('drag', (ev) => {
+        const pos = ev.target.getLatLng();
+        const az = Math.round(bearingDegFromTo(f.lat, f.lng, pos.lat, pos.lng));
+        f.azimuthDeg = az;
+        const pts = buildSectorPolygonCoords(f.lat, f.lng, f.radiusM, az, secDeg).map(p => [p.lat, p.lng]);
+        if (f._ringLayer && f._ringLayer.setLatLngs) f._ringLayer.setLatLngs(pts);
+        if (f._hlLayer && f._hlLayer.setLatLngs) f._hlLayer.setLatLngs(pts);
+        const lbl = document.getElementById('lblFireAz_' + idx);
+        if (lbl) lbl.textContent = `${String(az).padStart(3,'0')}° ${azimuthToCardinal(az)}`;
+      });
       rotHandle.on('dragend', (ev) => {
         const pos = ev.target.getLatLng();
         f.azimuthDeg = Math.round(bearingDegFromTo(f.lat, f.lng, pos.lat, pos.lng));
@@ -1182,6 +1204,8 @@ function renderFireAndKillZones() {
         computeKillZones();
         renderFireAndKillZones();
       });
+    } else {
+      f._rotHandle = null;
     }
   });
 
@@ -1259,7 +1283,17 @@ window.previewFireAzimuth = (i, val) => {
   f.azimuthDeg = az;
   const lbl = document.getElementById('lblFireAz_' + i);
   if (lbl) lbl.textContent = `${String(Math.round(az)).padStart(3,'0')}° ${azimuthToCardinal(az)}`;
-  if (state.fireViewMode === 'normal') { computeKillZones(); renderFireAndKillZones(); }
+  const secDeg = f.sectorDeg || 360;
+  if (secDeg < 360) {
+    const pts = buildSectorPolygonCoords(f.lat, f.lng, f.radiusM, az, secDeg).map(p => [p.lat, p.lng]);
+    if (f._ringLayer && f._ringLayer.setLatLngs) f._ringLayer.setLatLngs(pts);
+    if (f._hlLayer && f._hlLayer.setLatLngs) f._hlLayer.setLatLngs(pts);
+    if (f._rotHandle) {
+      const azRad = az * Math.PI / 180;
+      const hp = offsetLatLngM(f.lat, f.lng, Math.sin(azRad) * f.radiusM, Math.cos(azRad) * f.radiusM);
+      f._rotHandle.setLatLng([hp.lat, hp.lng]);
+    }
+  }
 };
 window.commitFireAzimuth = (i, val) => {
   const f = state.fireItems[i]; if (!f) return;
@@ -1411,4 +1445,65 @@ function updateCOCBadges() {
   document.getElementById('badgeFire').textContent = `${state.fireItems.length} CT / ${state.killZones.length} ZM`;
   document.getElementById('badgeCover').textContent = `${state.coverItems.length + (state.shelterOrigin ? 1 : 0)} zonas`;
   document.getElementById('badgePC').textContent = `${state.pcItems.length} PC`;
+}
+
+// =========================================================================
+// V14: TABLA COMPARATIVA DE DIRECCIONES DE APROXIMACIÓN (ME 1-132)
+// =========================================================================
+function openCompareDDAAModal() {
+  if (!state.ddaaItems.length) {
+    return showToast('Primero agrupa al menos 1 o 2 DDAA para compararlas.', 'warn');
+  }
+  const cmById = {};
+  state.cmItems.forEach(c => { cmById[c.id] = c; });
+
+  const rows = state.ddaaItems.map(d => {
+    const cms = (d.cmIds || []).map(id => cmById[id]).filter(Boolean);
+    let totalLenM = 0, minW = Infinity, maxW = 0;
+    const centers = [];
+    cms.forEach(c => {
+      totalLenM += haversineM(c.start.lat, c.start.lng, c.end.lat, c.end.lng);
+      if (c.widthM < minW) minW = c.widthM;
+      if (c.widthM > maxW) maxW = c.widthM;
+      centers.push({ lat: (c.start.lat + c.end.lat) / 2, lng: (c.start.lng + c.end.lng) / 2 });
+    });
+    if (!cms.length) { minW = 0; maxW = 0; }
+
+    // Puntos Críticos dentro de 1.2 km de algún corredor de la DDAA
+    const nearPC = state.pcItems.filter(pc =>
+      centers.some(ct => haversineM(ct.lat, ct.lng, pc.lat, pc.lng) <= 1200)
+    ).length;
+
+    // Cubiertas/Abrigos dentro de 1.0 km
+    const nearCov = state.coverItems.filter(cv =>
+      centers.some(ct => haversineM(ct.lat, ct.lng, cv.lat, cv.lng) <= 1000)
+    ).length;
+
+    // Puntaje doctrinal simple: mayor ancho mínimo + acceso a PC + cubiertas - longitud excesiva
+    const score = (minW / 100) + nearPC * 3 + nearCov * 1.5 - (totalLenM / 4000);
+    return {
+      name: d.name, side: d.side, cmCount: cms.length,
+      lenKm: (totalLenM / 1000).toFixed(2),
+      minW, maxW, nearPC, nearCov, score
+    };
+  });
+
+  rows.sort((a, b) => b.score - a.score);
+  const best = rows[0];
+
+  document.getElementById('compareDDAABody').innerHTML = rows.map((r, i) => `
+    <tr class="${i === 0 ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'}">
+      <td class="p-2.5 font-bold ${r.side === 'blue' ? 'text-sky-300' : 'text-rose-300'}">${r.name} ${i === 0 ? '★' : ''}</td>
+      <td class="p-2.5 text-slate-200">${r.cmCount} CM</td>
+      <td class="p-2.5 text-slate-200">${r.lenKm} km</td>
+      <td class="p-2.5 text-amber-300">${r.minW}m / ${r.maxW}m</td>
+      <td class="p-2.5 text-amber-200">${r.nearPC} PC</td>
+      <td class="p-2.5 text-emerald-300">${r.nearCov} zonas</td>
+      <td class="p-2.5 font-sans font-bold ${i === 0 ? 'text-emerald-400' : 'text-slate-400'}">${i === 0 ? 'MÁS FAVORABLE' : 'ALTERNA'}</td>
+    </tr>`).join('');
+
+  document.getElementById('compareDDAAConclusion').innerHTML =
+    `<strong>Conclusión Doctrinal (ME 1-132):</strong> La Dirección de Aproximación <strong class="text-white">${best.name}</strong> presenta la mejor combinación de espacio de maniobra (ancho mínimo ${best.minW} m), longitud (${best.lenKm} km), acceso a Puntos Críticos (${best.nearPC}) y cubiertas disponibles (${best.nearCov}), constituyendo la opción más favorable para la maniobra principal.`;
+
+  document.getElementById('modalCompareDDAA').classList.remove('hidden');
 }

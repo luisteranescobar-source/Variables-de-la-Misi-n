@@ -316,3 +316,46 @@ window.showVisHourReason = function(txt) {
   const el = document.getElementById('visHoverInfo');
   if (el) el.textContent = txt;
 };
+
+// =========================================================================
+// V14: REDACCIÓN DOCTRINAL AUTOMÁTICA DE EFECTOS DE LAS CCMM (ME 1-132)
+// =========================================================================
+function copyCcmmDoctrinalReport() {
+  const d = state.ccmmData;
+  const dateVal = document.getElementById('tbDate').value || dStr();
+  const icnm = document.getElementById('tbICNM').value || '05:35';
+  const fcnv = document.getElementById('tbFCNV').value || '18:30';
+  const phase = document.getElementById('tbMoonPhase').value;
+  const fogOn = document.getElementById('tbFogActive').checked;
+  const fogLabel = document.getElementById('tbFogLabel').value || 'Neblina Espesa';
+  const fogStart = document.getElementById('tbFogStart').value || '04:00';
+  const fogEnd = document.getElementById('tbFogEnd').value || '07:00';
+  const dirs = ['Norte', 'Noreste', 'Este', 'Sureste', 'Sur', 'Suroeste', 'Oeste', 'Noroeste'];
+  const card = dirs[Math.round(d.windDir / 45) % 8];
+
+  const transText = d.rain7 > 25
+    ? `DESFAVORABLE: las precipitaciones acumuladas (${d.rain7} mm en 7 días) saturan el terreno y restringen severamente el movimiento de vehículos a rueda fuera de caminos.`
+    : (d.rain7 > 8
+      ? `MARGINAL: humedad moderada (${d.rain7} mm en 7 días) que exige precaución en trochas y zonas bajas.`
+      : `FAVORABLE: baja precipitación acumulada (${d.rain7} mm en 7 días), manteniendo el suelo firme para la maniobra.`);
+
+  const visText = fogOn
+    ? `MARGINAL: visibilidad horizontal base de ${d.vis} m, pero reducida a nula entre las ${fogStart.replace(':','')} y ${fogEnd.replace(':','')} hrs por presencia de ${fogLabel}, favoreciendo infiltraciones y movimientos encubiertos.`
+    : `FAVORABLE: visibilidad horizontal de ${d.vis} m con luz solar desde el ICNM (${icnm}) hasta el FCNV (${fcnv}) e iluminación lunar en fase ${phase}.`;
+
+  const text = `EFECTOS DE LAS CONDICIONES METEOROLÓGICAS (ME 1-132) — DÍA "D" (${dateVal})\n` +
+    `1. Visibilidad: ${visText}\n` +
+    `2. Transitabilidad: ${transText} Caudal fluvial estimado en ${d.discharge} m³/s (${d.trend}).\n` +
+    `3. Personal: Temperatura de ${d.temp}°C (Mín ${Number(d.tMin).toFixed(1)}°C / Máx ${Number(d.tMax).toFixed(1)}°C) y humedad relativa de ${d.hum}%, condiciones ${d.temp > 34 || d.temp < 4 ? 'desfavorables que exigen medidas especiales' : 'manejables con hidratación y vestuario estándar'}.\n` +
+    `4. Equipos y Armamento: Vientos de ${d.wind} km/h dirección ${card} (${Math.round(d.windDir)}°), ${d.wind > 35 ? 'desfavorables para drones ligeros y tiro de precisión' : 'sin restricciones críticas para el empleo del armamento y aeronaves no tripuladas'}.\n` +
+    `5. Comunicaciones: Nubosidad de ${d.cloud}% y presión de ${d.press} hPa; propagación táctica VHF/UHF estable.`;
+
+  const box = document.getElementById('ccmmReportBox');
+  if (box) { box.textContent = text; box.classList.remove('hidden'); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast('Redacción doctrinal copiada al portapapeles.', 'success'))
+      .catch(() => showToast('Redacción generada debajo (cópiala manualmente).', 'info'));
+  } else {
+    showToast('Redacción doctrinal generada debajo.', 'info');
+  }
+}

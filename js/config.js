@@ -79,6 +79,8 @@ const state = {
   ccmmFxDraft: [], ccmmFxDraftLayer: null, ccmmFxGroup: null,
 
   overpassBusy: false,
+  cocOverlayActive: false, cocGroup: null,
+  profileStartPt: null, profileLayer: null,
 
   // Interfaz 2: CCMM
   ccmmData: {

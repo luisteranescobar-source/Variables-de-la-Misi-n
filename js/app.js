@@ -111,6 +111,10 @@ window.onload = function() {
 
   // 1. AO
   bindClick('btnEraseTerrain', () => setTerrainDrawMode('erase'));
+  bindClick('btnToggleCOC', toggleCombinedCOC);
+  bindClick('btnElevationProfile', startElevationProfile);
+  bindClick('btnCloseProfile', () => document.getElementById('modalProfile').classList.add('hidden'));
+  bindClick('btnClearProfile', clearElevationProfile);
   bindClick('btnDrawAO', () => setTerrainDrawMode('ao'));
   bindClick('btnDrawAOFreehand', () => setTerrainDrawMode('ao_freehand'));
   bindClick('btnLoadSampleAO', loadSampleAO);
@@ -226,6 +230,7 @@ window.onload = function() {
     document.getElementById(id).addEventListener('input', rebuildVisibilityTable);
   });
   bindClick('btnExportVisPNG', exportVisibilityPNG); bindClick('btnExportVisSVG', exportVisibilitySVG);
+  bindClick('btnCopyCcmmReport', copyCcmmDoctrinalReport);
 
   // Interfaz 3: COC / CMOC
   bindClick('btnEraseCMOC', () => setCMOCMode('erase'));
@@ -251,6 +256,8 @@ window.onload = function() {
   });
 
   bindClick('btnPlaceCM', () => setCMOCMode('cm_start')); bindClick('btnGroupDDAA', groupSelectedDDAA);
+  bindClick('btnCompareDDAA', openCompareDDAAModal);
+  bindClick('btnCloseCompareDDAA', () => document.getElementById('modalCompareDDAA').classList.add('hidden'));
   bindClick('btnClearCM', () => { state.cmItems = []; state.ddaaItems = []; renderCMAndDDAA(); });
   bindClick('btnExportCMKMZ', () => (state.cmItems.length || state.ddaaItems.length) ? downloadKMZ(`CM_DDAA_${dStr()}.kmz`, kmlCM() + kmlDDAA()) : showToast('Sin CM/DDAA.', 'warn'));
 
