@@ -80,7 +80,8 @@ const state = {
 
   overpassBusy: false,
   cocOverlayActive: false, cocGroup: null,
-  profileStartPt: null, profileLayer: null,
+  profileStartPt: null, profileLayer: null, profileHoverMarker: null, profileData: null, profileMapRef: null,
+  sidebarCollapsed: false, theme: 'dark',
 
   // Interfaz 2: CCMM
   ccmmData: {

@@ -118,15 +118,115 @@ function setCMOCMode(mode) {
 function syncCMOCBaseObstacles() {
   if (!state.cmocMap || !state.cmocGroups) return;
   state.cmocGroups.base.clearLayers();
+  const isChk = (id) => Boolean(document.getElementById(id)?.checked);
+
+  // 1. Área de Operaciones (AO)
   if (state.vertices.length >= 3) {
     const poly = L.polygon(state.vertices.map(v => [v.lat, v.lng]), { color: '#f59e0b', weight: 2, dashArray: '6,5', fillOpacity: 0.04 }).addTo(state.cmocGroups.base);
     state.cmocMap.fitBounds(poly.getBounds(), { padding: [25, 25] });
   }
+
+  // 2. Relieve DEM (respetando la opacidad y los filtros actuales de Terreno)
   if (state.reliefDataUrl && state.dem) {
-    L.imageOverlay(state.reliefDataUrl, [[state.dem.bounds.south, state.dem.bounds.west], [state.dem.bounds.north, state.dem.bounds.east]], { opacity: 0.52 }).addTo(state.cmocGroups.base);
+    const op = Math.min(0.75, (Number(document.getElementById('rngOpacity')?.value) || 75) / 100);
+    L.imageOverlay(state.reliefDataUrl, [[state.dem.bounds.south, state.dem.bounds.west], [state.dem.bounds.north, state.dem.bounds.east]], { opacity: op, interactive: false }).addTo(state.cmocGroups.base);
   }
-  state.vegPolys.forEach(v => L.polygon(v.coords.map(p => [p.lat, p.lng]), { color: '#65a30d', weight: 1.5, fillOpacity: 0.25 }).addTo(state.cmocGroups.base));
-  state.hydroData.forEach(h => L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: '#00e5ff', weight: 2.5 }).addTo(state.cmocGroups.base));
+
+  // 3. Vegetación (solo si está marcada en Terreno)
+  if (isChk('chkShowVeg')) {
+    state.vegPolys.forEach(v => {
+      const col = v.cls === 'impeditivo' ? '#15803d' : (v.cls === 'restrictivo' ? '#84cc16' : '#34d399');
+      L.polygon(v.coords.map(p => [p.lat, p.lng]), {
+        color: col, weight: 1.8, fillColor: col, fillOpacity: v.cls === 'impeditivo' ? 0.42 : 0.22,
+        dashArray: v.cls === 'restrictivo' ? '5,4' : '', interactive: false
+      }).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 4. Naturaleza del Suelo (solo si está marcada en Terreno)
+  if (isChk('chkShowSoil')) {
+    state.soilPolys.forEach(s => {
+      const col = s.cls === 'impeditivo' ? '#b45309' : (s.cls === 'restrictivo' ? '#d97706' : '#a16207');
+      L.polygon(s.coords.map(p => [p.lat, p.lng]), {
+        color: col, weight: 1.8, dashArray: '4,4', fillColor: col, fillOpacity: 0.20, interactive: false
+      }).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 5. Hidrografía (solo si está marcada en Terreno)
+  if (isChk('chkShowHydro')) {
+    state.hydroData.forEach(h => {
+      const col = h.cls === 'impeditivo' ? '#ef4444' : (h.cls === 'restrictivo' ? '#38bdf8' : '#22d3ee');
+      if (h.kind === 'lake') {
+        L.polygon(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2, fillColor: '#00e5ff', fillOpacity: 0.32, interactive: false }).addTo(state.cmocGroups.base);
+      } else {
+        L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: col, weight: 2.8, interactive: false }).addTo(state.cmocGroups.base);
+      }
+    });
+  }
+
+  // 6. Obras de Arte (solo si están marcadas en Terreno)
+  if (isChk('chkShowObras')) {
+    state.obrasData.forEach(ob => {
+      const icon = L.divIcon({ className: '', html: `<div class="obra-pin" style="pointer-events:none;">${ob.kind}: ${ob.name.slice(0, 12)}</div>`, iconSize: [100, 18], iconAnchor: [50, 9] });
+      L.marker([ob.lat, ob.lng], { icon, interactive: false }).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 7. Localidades (solo si están marcadas en Terreno)
+  if (isChk('chkShowLoc')) {
+    state.locPolys.forEach(l => {
+      L.polygon(l.coords.map(p => [p.lat, p.lng]), {
+        color: '#f43f5e', weight: 1.8, dashArray: '3,3', fillColor: '#e11d48', fillOpacity: 0.32, interactive: false
+      }).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 8. Sistema de Transportes (respetando los 4 sub-filtros de Terreno)
+  if (isChk('chkShowRoads')) {
+    const fAsf = isChk('chkRoadAsf'), fSemi = isChk('chkRoadSemi'), fTro = isChk('chkRoadTrocha'), fCam = isChk('chkRoadCamino');
+    const styles = {
+      asfaltada:     { color: '#f97316', weight: 3.0, opacity: 0.9, interactive: false },
+      semiasfaltada: { color: '#facc15', weight: 2.2, opacity: 0.85, interactive: false },
+      trocha:        { color: '#d97706', weight: 1.8, dashArray: '6,4', opacity: 0.8, interactive: false },
+      camino:        { color: '#fde68a', weight: 1.4, dashArray: '2,4', opacity: 0.75, interactive: false }
+    };
+    state.roadsData.forEach(r => {
+      if (r.roadType === 'asfaltada' && !fAsf) return;
+      if (r.roadType === 'semiasfaltada' && !fSemi) return;
+      if (r.roadType === 'trocha' && !fTro) return;
+      if (r.roadType === 'camino' && !fCam) return;
+      L.polyline(r.coords.map(p => [p.lat, p.lng]), styles[r.roadType] || styles.trocha).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 9. Efectos CCMM sobre el Terreno (solo si están marcados en Terreno)
+  if (isChk('chkShowCcmmFx')) {
+    state.ccmmFxPolys.forEach(fx => {
+      const isInund = fx.kind === 'inundada';
+      L.polygon(fx.coords.map(p => [p.lat, p.lng]), {
+        color: isInund ? '#ef4444' : '#3b82f6', weight: 1.8, dashArray: isInund ? '' : '5,4',
+        fillColor: isInund ? '#dc2626' : '#2563eb', fillOpacity: 0.30, interactive: false
+      }).addTo(state.cmocGroups.base);
+    });
+  }
+
+  // 10. Si el Calco COC (fusión impeditiva) está activo en Terreno, reflejarlo también
+  if (state.cocOverlayActive) {
+    if (state.dem && state.reliefSplitUrls.impeditivo) {
+      const b = state.dem.bounds;
+      L.imageOverlay(state.reliefSplitUrls.impeditivo, [[b.south, b.west], [b.north, b.east]], { opacity: 0.8, interactive: false }).addTo(state.cmocGroups.base);
+    }
+    const cocStyle = { color: '#dc2626', weight: 2, fillColor: '#ef4444', fillOpacity: 0.45, dashArray: '4,3', interactive: false };
+    state.vegPolys.filter(v => v.cls === 'impeditivo').forEach(v => L.polygon(v.coords.map(p => [p.lat, p.lng]), cocStyle).addTo(state.cmocGroups.base));
+    state.soilPolys.filter(s => s.cls === 'impeditivo').forEach(s => L.polygon(s.coords.map(p => [p.lat, p.lng]), cocStyle).addTo(state.cmocGroups.base));
+    state.hydroData.filter(h => h.cls === 'impeditivo').forEach(h => {
+      if (h.kind === 'lake') L.polygon(h.coords.map(p => [p.lat, p.lng]), cocStyle).addTo(state.cmocGroups.base);
+      else L.polyline(h.coords.map(p => [p.lat, p.lng]), { color: '#ef4444', weight: 4.5, opacity: 0.9, interactive: false }).addTo(state.cmocGroups.base);
+    });
+    state.locPolys.forEach(l => L.polygon(l.coords.map(p => [p.lat, p.lng]), cocStyle).addTo(state.cmocGroups.base));
+    state.ccmmFxPolys.filter(fx => fx.kind === 'inundada').forEach(fx => L.polygon(fx.coords.map(p => [p.lat, p.lng]), cocStyle).addTo(state.cmocGroups.base));
+  }
 }
 
 // =========================================================================
@@ -493,8 +593,104 @@ function updateCMPreview(lat, lng) {
   st.className = `text-[11px] font-mono-tac bg-obsidian-950 border rounded-lg px-2.5 py-1.5 ${valid ? 'text-emerald-300 border-slate-800' : 'text-rose-300 border-rose-500/60'}`;
 }
 
+function evaluateCorridorTerrainDoctrinal(start, end) {
+  const th = FORCE_THRESHOLDS[state.force];
+  const samples = 14;
+  let hitsImped = false, hitsRestr = false;
+  let impedReason = '', restrReason = '';
+
+  const checkPt = (lat, lng) => {
+    // 1. Pendiente DEM
+    const s = sampleDEMAt(lat, lng);
+    if (s) {
+      if (s.slope >= th.imped) { hitsImped = true; impedReason = `Relieve Impeditivo (${s.slope.toFixed(1)}% ≥ ${th.imped}%)`; return; }
+      if (s.slope >= th.restr && !hitsRestr) { hitsRestr = true; restrReason = `Relieve Restrictivo (${s.slope.toFixed(1)}% ≥ ${th.restr}%)`; }
+    }
+    // 2. Localidades (siempre Impeditivo ME 1-132)
+    for (const l of state.locPolys) {
+      if (pointInPolygon(lat, lng, l.coords)) { hitsImped = true; impedReason = `Localidad (${l.name})`; return; }
+    }
+    // 3. Vegetación Impeditiva / Restrictiva
+    for (const v of state.vegPolys) {
+      if (pointInPolygon(lat, lng, v.coords)) {
+        if (v.cls === 'impeditivo') { hitsImped = true; impedReason = `Vegetación Impeditiva (${v.vegType})`; return; }
+        if (v.cls === 'restrictivo' && !hitsRestr) { hitsRestr = true; restrReason = `Vegetación Restrictiva (${v.vegType})`; }
+      }
+    }
+    // 4. Suelo Impeditivo / Restrictivo
+    for (const so of state.soilPolys) {
+      if (pointInPolygon(lat, lng, so.coords)) {
+        if (so.cls === 'impeditivo') { hitsImped = true; impedReason = `Suelo Impeditivo (${so.soilType})`; return; }
+        if (so.cls === 'restrictivo' && !hitsRestr) { hitsRestr = true; restrReason = `Suelo Restrictivo (${so.soilType})`; }
+      }
+    }
+    // 5. Efectos CCMM (Inundadas = Impeditivo, Enlodadas = Restrictivo)
+    for (const fx of state.ccmmFxPolys) {
+      if (pointInPolygon(lat, lng, fx.coords)) {
+        if (fx.kind === 'inundada') { hitsImped = true; impedReason = `Zona Inundada (${fx.name})`; return; }
+        if (!hitsRestr) { hitsRestr = true; restrReason = `Zona Enlodada (${fx.name})`; }
+      }
+    }
+  };
+
+  for (let i = 0; i <= samples; i++) {
+    const frac = i / samples;
+    const lat = start.lat + (end.lat - start.lat) * frac;
+    const lng = start.lng + (end.lng - start.lng) * frac;
+    checkPt(lat, lng);
+    if (hitsImped) break;
+  }
+  return { hitsImped, impedReason, hitsRestr, restrReason };
+}
+
 function finalizeCM(start, end) {
-  const { widthM, spec } = computeDynamicWidthM((start.lat + end.lat) / 2, (start.lng + end.lng) / 2);
+  const midLat = (start.lat + end.lat) / 2, midLng = (start.lng + end.lng) / 2;
+  const { widthM, valid, spec } = computeDynamicWidthM(midLat, midLng);
+
+  // 1. BLOQUEO DOCTRINAL: Nunca permitir terreno Impeditivo
+  const terrCheck = evaluateCorridorTerrainDoctrinal(start, end);
+  if (terrCheck.hitsImped) {
+    state.cmStartPt = null;
+    state.cmocMode = 'cm_start';
+    if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
+    document.getElementById('cmocBanner').textContent = 'BLOQUEADO: Un Corredor de Movilidad NUNCA puede pasar por terreno Impeditivo. Elige otro paso.';
+    showToast(`BLOQUEADO (ME 1-132): El corredor atraviesa ${terrCheck.impedReason}. Nunca puede cruzar terreno impeditivo.`, 'error');
+    return;
+  }
+
+  // 2. BLOQUEO DOCTRINAL: Ancho mínimo del escalón (ej. >= 500 m para Compañía)
+  if (!valid || widthM < spec.minW) {
+    state.cmStartPt = null;
+    state.cmocMode = 'cm_start';
+    if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
+    document.getElementById('cmocBanner').textContent = `BLOQUEADO: Paso estrecho (${widthM} m < mín ${spec.minW} m). Baja de escalón o busca un paso más ancho.`;
+    showToast(`BLOQUEADO (ME 1-132): Ancho libre ${widthM} m es menor al mínimo doctrinal de ${spec.minW} m para ${spec.cm}.`, 'error');
+    return;
+  }
+
+  // 3. CONFIRMACIÓN OBLIGATORIA: Terreno Restrictivo (muy raras veces permitido)
+  if (terrCheck.hitsRestr) {
+    const ok = confirm(
+      `ADVERTENCIA DOCTRINAL (ME 1-132):
+
+` +
+      `Este Corredor de Movilidad atraviesa terreno RESTRICTIVO (${terrCheck.restrReason}).
+` +
+      `Según el reglamento, muy raras veces un Corredor de Movilidad pasa por terreno restrictivo.
+
+` +
+      `¿Deseas confirmar y colocar el corredor de todas formas?`
+    );
+    if (!ok) {
+      state.cmStartPt = null;
+      state.cmocMode = 'cm_start';
+      if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
+      document.getElementById('cmocBanner').textContent = 'CORREDOR (CM) [MODO CONTINUO]: Cancelado. Elige un nuevo inicio.';
+      showToast('Colocación de corredor en terreno restrictivo cancelada.', 'info');
+      return;
+    }
+  }
+
   const newItem = {
     id: 'cm_' + Date.now(),
     name: `CM-${state.cmItems.length + 1} (${spec.cm})`,
@@ -628,7 +824,10 @@ function renderCMAndDDAA() {
         <input type="checkbox" ${c.selected ? 'checked' : ''} onclick="event.stopPropagation()" onchange="toggleCMSelect(${i}, this.checked)" class="accent-amber-400" />
         <span class="${isHl ? 'text-amber-200' : (c.side === 'blue' ? 'text-blue-300' : 'text-rose-300')} font-semibold">${c.name} [${c.sym || '|'}]</span>
       </span>
-      <span class="font-mono-tac text-[10px] ${isHl ? 'text-amber-300 font-bold' : 'text-slate-400'}">${c.widthM}m</span>
+      <span class="flex items-center gap-1.5 shrink-0">
+        <span class="font-mono-tac text-[10px] ${isHl ? 'text-amber-300 font-bold' : 'text-slate-400'}">${c.widthM}m</span>
+        <button type="button" onclick="event.stopPropagation(); profileCorridor(${i})" title="Ver Perfil DEM / LOS de este corredor" class="text-sky-400 hover:text-sky-200 text-xs cursor-pointer">⛰</button>
+      </span>
     </div>`;
   }).join('');
 
@@ -640,7 +839,10 @@ function renderCMAndDDAA() {
       return `
       <div onclick="highlightDDAA('${d.id}')" class="flex items-center justify-between px-2 py-1 rounded cursor-pointer transition ${isHl ? 'bg-amber-500/20 border border-amber-400/70' : 'bg-obsidian-900 hover:bg-slate-800/90 border border-transparent'}">
         <span class="truncate font-semibold ${isHl ? 'text-amber-200' : (d.side === 'blue' ? 'text-blue-300' : 'text-rose-300')}">${d.name} <span class="text-[9.5px] text-slate-400 font-normal">(${d.cmIds?.length || 0} CM${d.isBranched ? ' · Rama' : ''})</span></span>
-        <button type="button" onclick="event.stopPropagation(); deleteDDAA(${i})" title="Eliminar DDAA" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer ml-1">✕</button>
+        <span class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="event.stopPropagation(); profileDDAA(${i})" title="Ver Perfil DEM / LOS de esta DDAA" class="text-sky-400 hover:text-sky-200 text-xs cursor-pointer">⛰</button>
+          <button type="button" onclick="event.stopPropagation(); deleteDDAA(${i})" title="Eliminar DDAA" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer">✕</button>
+        </span>
       </div>`;
     }).join('');
   }
@@ -1507,3 +1709,17 @@ function openCompareDDAAModal() {
 
   document.getElementById('modalCompareDDAA').classList.remove('hidden');
 }
+
+window.profileCorridor = function(i) {
+  const c = state.cmItems[i]; if (!c) return;
+  renderDynamicProfileDock([c.start, c.end], `⛰ PERFIL ${c.name}`, state.cmocMap);
+};
+
+window.profileDDAA = function(i) {
+  const d = state.ddaaItems[i]; if (!d) return;
+  const cmById = {}; state.cmItems.forEach(c => { cmById[c.id] = c; });
+  const cms = (d.cmIds || []).map(id => cmById[id]).filter(Boolean);
+  if (!cms.length) return showToast('Esta DDAA no tiene corredores válidos.', 'warn');
+  const { spine } = computeSpineAndHalfW(cms, null);
+  renderDynamicProfileDock(spine, `⛰ PERFIL DDAA ${d.name}`, state.cmocMap);
+};

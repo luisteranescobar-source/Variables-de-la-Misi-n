@@ -386,3 +386,38 @@ function exportExecutivePDF() {
   state.pcItems.forEach(pc => { const u = latLngToUTM(pc.lat, pc.lng); doc.text(`(${pc.num}) ${pc.name} — UTM ${u.zone}${u.hemi} ${u.e}E ${u.n}N — ${pc.reason.slice(0, 60)}`, 14, y); y += 5; });
   doc.save(`Informe_Variables_Mision_${dStr()}.pdf`); showToast('PDF Ejecutivo exportado.', 'success');
 }
+
+// --- V15: EXPORTAR CALCO COC COMPLETO (FUSIÓN IMPEDITIVO) ---
+function kmlCOC() {
+  let sub = '';
+  if (state.dem && state.reliefSplitUrls.impeditivo) {
+    const b = state.dem.bounds;
+    sub += `<GroundOverlay><name>Relieve Impeditivo (${state.force.toUpperCase()})</name><Icon><href>files/relieve_impeditivo.png</href></Icon><LatLonBox><north>${b.north}</north><south>${b.south}</south><east>${b.east}</east><west>${b.west}</west></LatLonBox></GroundOverlay>`;
+  }
+  state.vegPolys.filter(v => v.cls === 'impeditivo').forEach(v => {
+    sub += `<Placemark><name>COC Veg Impeditiva: ${escXml(v.vegType)}</name><styleUrl>#fxInund</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(v.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  });
+  state.soilPolys.filter(s => s.cls === 'impeditivo').forEach(s => {
+    sub += `<Placemark><name>COC Suelo Impeditivo: ${escXml(s.soilType)}</name><styleUrl>#fxInund</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(s.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  });
+  state.hydroData.filter(h => h.cls === 'impeditivo').forEach(h => {
+    sub += `<Placemark><name>COC Hidro Impeditiva: ${escXml(h.name)}</name><styleUrl>#redStyle</styleUrl>${
+      h.kind === 'lake'
+        ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(h.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
+        : `<LineString><coordinates>${coordsToKml(h.coords)}</coordinates></LineString>`
+    }</Placemark>`;
+  });
+  state.locPolys.forEach(l => {
+    sub += `<Placemark><name>COC Localidad: ${escXml(l.name)}</name><styleUrl>#locStyle</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(l.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  });
+  state.ccmmFxPolys.filter(fx => fx.kind === 'inundada').forEach(fx => {
+    sub += `<Placemark><name>COC Inundación: ${escXml(fx.name)}</name><styleUrl>#fxInund</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKml(fx.coords, true)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  });
+  return sub ? `<Folder><name>Calco de Obstáculos Combinados (COC - Impeditivo)</name>${sub}</Folder>` : '';
+}
+
+async function exportCOCKMZ() {
+  const xml = kmlAO() + kmlCOC();
+  if (!kmlCOC()) return showToast('No hay obstáculos impeditivos cargados para exportar el Calco COC.', 'warn');
+  await downloadKMZ(`Calco_COC_${dStr()}.kmz`, xml, Boolean(state.dem && state.reliefSplitUrls.impeditivo));
+}

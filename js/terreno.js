@@ -1220,7 +1220,7 @@ function toggleCombinedCOC() {
 }
 
 // =========================================================================
-// V14: PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO DEM)
+// V15: PERFIL DE ELEVACIÓN DINÁMICO (DOCK INFERIOR + LOS + CRESTA MILITAR)
 // =========================================================================
 function startElevationProfile() {
   if (!state.dem) return showToast('Primero ejecuta "Analizar Relieve (DEM)" en 1. Terreno.', 'warn');
@@ -1232,85 +1232,260 @@ function handleProfileClick(lat, lng) {
   if (state.drawMode === 'profile_a') {
     state.profileStartPt = { lat, lng };
     state.drawMode = 'profile_b';
-    document.getElementById('terrainBanner').textContent = 'PERFIL DE ELEVACIÓN: Clic en el punto final (B) para generar el corte';
-    if (state.profileLayer && state.terrainMap) { state.terrainMap.removeLayer(state.profileLayer); state.profileLayer = null; }
+    document.getElementById('terrainBanner').textContent = 'PERFIL DEM / LOS: Clic en el punto final (B) para generar el corte';
+    clearProfileMapLayers();
+    state.profileMapRef = state.terrainMap;
     state.profileLayer = L.circleMarker([lat, lng], { radius: 6, color: '#38bdf8', fillColor: '#0ea5e9', fillOpacity: 1 }).addTo(state.terrainMap);
   } else if (state.drawMode === 'profile_b' && state.profileStartPt) {
     const a = state.profileStartPt, b = { lat, lng };
     setTerrainDrawMode('none');
-    if (state.profileLayer && state.terrainMap) state.terrainMap.removeLayer(state.profileLayer);
-    const grp = L.layerGroup();
-    L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#38bdf8', weight: 3.5, dashArray: '6,4' }).addTo(grp);
-    L.circleMarker([a.lat, a.lng], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindTooltip('Inicio (A)').addTo(grp);
-    L.circleMarker([b.lat, b.lng], { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindTooltip('Fin (B)').addTo(grp);
-    state.profileLayer = grp.addTo(state.terrainMap);
-    renderElevationProfileModal(a, b);
+    renderDynamicProfileDock([a, b], '⛰ PERFIL DEM · LOS (A → B)', state.terrainMap);
   }
 }
 
-function renderElevationProfileModal(a, b) {
-  const totalDistM = haversineM(a.lat, a.lng, b.lat, b.lng);
-  if (totalDistM < 20) return showToast('Los puntos A y B están muy cerca.', 'warn');
-  const samples = 60;
-  const pts = [];
-  let minE = Infinity, maxE = -Infinity, maxSlope = 0;
+function clearProfileMapLayers() {
+  const m = state.profileMapRef || state.terrainMap;
+  if (state.profileLayer && m) { try { m.removeLayer(state.profileLayer); } catch (_) {} }
+  if (state.profileHoverMarker && m) { try { m.removeLayer(state.profileHoverMarker); } catch (_) {} }
+  state.profileLayer = null;
+  state.profileHoverMarker = null;
+}
 
-  for (let i = 0; i <= samples; i++) {
-    const frac = i / samples;
-    const lat = a.lat + (b.lat - a.lat) * frac;
-    const lng = a.lng + (b.lng - a.lng) * frac;
+function samplePathPoints(pathCoords, numSamples = 72) {
+  const segLens = [];
+  let totalDistM = 0;
+  for (let i = 0; i < pathCoords.length - 1; i++) {
+    const d = haversineM(pathCoords[i].lat, pathCoords[i].lng, pathCoords[i + 1].lat, pathCoords[i + 1].lng);
+    segLens.push(d);
+    totalDistM += d;
+  }
+  if (totalDistM < 15) return { totalDistM: 0, pts: [] };
+
+  const pts = [];
+  for (let i = 0; i <= numSamples; i++) {
+    const targetD = (totalDistM * i) / numSamples;
+    let acc = 0, segIdx = 0;
+    while (segIdx < segLens.length - 1 && acc + segLens[segIdx] < targetD) {
+      acc += segLens[segIdx];
+      segIdx++;
+    }
+    const segLen = segLens[segIdx] || 1;
+    const f = Math.min(1, Math.max(0, (targetD - acc) / segLen));
+    const p0 = pathCoords[segIdx], p1 = pathCoords[segIdx + 1];
+    const lat = p0.lat + (p1.lat - p0.lat) * f;
+    const lng = p0.lng + (p1.lng - p0.lng) * f;
     const s = sampleDEMAt(lat, lng);
-    const elev = s ? s.elev : 0;
-    const sl = s ? s.slope : 0;
-    if (elev < minE) minE = elev;
-    if (elev > maxE) maxE = elev;
-    if (sl > maxSlope) maxSlope = sl;
-    pts.push({ d: totalDistM * frac, elev });
+    pts.push({ d: targetD, lat, lng, elev: s ? s.elev : 0, slope: s ? s.slope : 0 });
+  }
+  return { totalDistM, pts };
+}
+
+function renderDynamicProfileDock(pathCoords, title = '⛰ PERFIL DEM · LOS', targetMap = null) {
+  if (!state.dem) return showToast('Ejecuta "Analizar Relieve (DEM)" en 1. Terreno primero.', 'warn');
+  const map = targetMap || state.terrainMap;
+  clearProfileMapLayers();
+  state.profileMapRef = map;
+
+  const { totalDistM, pts } = samplePathPoints(pathCoords, 72);
+  if (!pts.length) return showToast('La ruta es demasiado corta para generar un perfil.', 'warn');
+
+  const obsH = Math.max(1, Number(document.getElementById('inProfileObsH')?.value) || 2);
+  const tgtH = 2;
+  const h0 = pts[0].elev + obsH;
+  const hEnd = pts[pts.length - 1].elev + tgtH;
+
+  // Evaluar visibilidad LOS punto a punto desde A (y detectar punto de bloqueo)
+  let maxAngle = -Infinity;
+  let losBlocked = false;
+  let firstBlockIdx = -1;
+  let minE = Infinity, maxE = -Infinity, maxSlope = 0, topIdx = 0;
+
+  pts.forEach((p, idx) => {
+    if (p.elev < minE) minE = p.elev;
+    if (p.elev > maxE) { maxE = p.elev; topIdx = idx; }
+    if (p.slope > maxSlope) maxSlope = p.slope;
+
+    if (idx === 0) {
+      p.visible = true;
+      p.losLineElev = h0;
+    } else {
+      const losElev = h0 + (hEnd - h0) * (p.d / totalDistM);
+      p.losLineElev = losElev;
+      const ang = (p.elev - h0) / (p.d || 1);
+      if (ang >= maxAngle - 1e-6) {
+        p.visible = true;
+        maxAngle = ang;
+      } else {
+        p.visible = false;
+      }
+      if (idx < pts.length - 1 && p.elev > losElev + 1.5) {
+        losBlocked = true;
+        if (firstBlockIdx === -1) firstBlockIdx = idx;
+      }
+    }
+  });
+
+  // Cresta Topográfica (CT = punto más alto) y Cresta Militar (CM = punto en la ladera hacia B antes de perder vista al pie)
+  let milIdx = topIdx;
+  if (topIdx > 2 && topIdx < pts.length - 3) {
+    // Buscar en el tramo hacia B (o hacia A si la cima está al final) el punto donde la pendiente empieza a caer fuerte
+    let bestDrop = -Infinity;
+    for (let i = topIdx + 1; i < Math.min(pts.length - 1, topIdx + 14); i++) {
+      const drop = pts[i].elev - pts[i + 1].elev;
+      if (drop > bestDrop && pts[i].elev > minE + (maxE - minE) * 0.45) {
+        bestDrop = drop;
+        milIdx = i;
+      }
+    }
   }
 
+  // Dibujar segmentos verde (visible) y rojo (bloqueado/espacio muerto) en el mapa
+  const grp = L.layerGroup();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const segVis = pts[i + 1].visible;
+    L.polyline([[pts[i].lat, pts[i].lng], [pts[i + 1].lat, pts[i + 1].lng]], {
+      color: segVis ? '#10b981' : '#ef4444', weight: 4, opacity: 0.92
+    }).addTo(grp);
+  }
+  L.circleMarker([pts[0].lat, pts[0].lng], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindTooltip(`A (Inicio · ${Math.round(pts[0].elev)}m)`).addTo(grp);
+  L.circleMarker([pts[pts.length - 1].lat, pts[pts.length - 1].lng], { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindTooltip(`B (Fin · ${Math.round(pts[pts.length - 1].elev)}m)`).addTo(grp);
+  state.profileLayer = grp.addTo(map);
+
+  state.profileData = { pathCoords, title, totalDistM, pts, topIdx, milIdx, losBlocked, firstBlockIdx };
+
+  // Actualizar cabecera del dock
   const deltaH = Math.abs(pts[pts.length - 1].elev - pts[0].elev);
   const avgSlope = (deltaH / totalDistM) * 100;
+  document.getElementById('profileTitle').textContent = title;
   document.getElementById('profileMeta').textContent =
-    `Distancia: ${(totalDistM / 1000).toFixed(2)} km | Cota A: ${Math.round(pts[0].elev)}m → B: ${Math.round(pts[pts.length - 1].elev)}m | ΔH: ${Math.round(deltaH)}m | Pend. Media: ${avgSlope.toFixed(1)}% · Máx: ${maxSlope.toFixed(1)}%`;
+    `Dist: ${(totalDistM / 1000).toFixed(2)} km · A: ${Math.round(pts[0].elev)}m → B: ${Math.round(pts[pts.length - 1].elev)}m · ΔH: ${Math.round(deltaH)}m · Pend. Máx: ${maxSlope.toFixed(1)}%`;
 
-  const W = 680, H = 220, padL = 48, padR = 20, padT = 20, padB = 32;
+  const losBadge = document.getElementById('profileLosBadge');
+  if (losBadge) {
+    losBadge.textContent = losBlocked ? 'LOS BLOQUEADO' : 'LOS DESPEJADO';
+    losBadge.className = losBlocked
+      ? 'text-[10px] font-mono-tac px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/50 font-bold'
+      : 'text-[10px] font-mono-tac px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 font-bold';
+  }
+
+  // Construir SVG interactivo compacto
+  const W = 720, H = 148, padL = 42, padR = 16, padT = 16, padB = 22;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const eSpan = Math.max(20, maxE - minE);
-  const eBase = minE - eSpan * 0.08;
-  const eTop = maxE + eSpan * 0.08;
+  const eBase = minE - eSpan * 0.1;
+  const eTop = Math.max(maxE, h0, hEnd) + eSpan * 0.12;
 
   const toX = (d) => padL + (d / totalDistM) * plotW;
   const toY = (e) => padT + plotH - ((e - eBase) / (eTop - eBase)) * plotH;
 
-  const lineCoords = pts.map(p => `${toX(p.d).toFixed(1)},${toY(p.elev).toFixed(1)}`).join(' ');
-  const areaCoords = `${toX(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${lineCoords} ${toX(totalDistM).toFixed(1)},${(padT + plotH).toFixed(1)}`;
-
   let gridSvg = '';
-  for (let g = 0; g <= 4; g++) {
-    const gy = padT + (plotH * g) / 4;
-    const ge = Math.round(eTop - ((eTop - eBase) * g) / 4);
-    gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#1e293b" stroke-width="1"/>`;
-    gridSvg += `<text x="${padL - 6}" y="${gy + 4}" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="end">${ge}m</text>`;
+  for (let g = 0; g <= 3; g++) {
+    const gy = padT + (plotH * g) / 3;
+    const ge = Math.round(eTop - ((eTop - eBase) * g) / 3);
+    gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#334155" stroke-opacity="0.45" stroke-width="1"/>`;
+    gridSvg += `<text x="${padL - 5}" y="${gy + 3}" fill="#94a3b8" font-size="9" font-family="JetBrains Mono, monospace" text-anchor="end">${ge}m</text>`;
   }
   for (let g = 0; g <= 4; g++) {
     const gx = padL + (plotW * g) / 4;
     const gd = ((totalDistM * g) / 4000).toFixed(2);
-    gridSvg += `<text x="${gx}" y="${H - 10}" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">${gd} km</text>`;
+    gridSvg += `<text x="${gx}" y="${H - 5}" fill="#94a3b8" font-size="9" font-family="JetBrains Mono, monospace" text-anchor="middle">${gd}km</text>`;
   }
 
+  // Polígonos por segmento (verde = visible, rojo = espacio muerto)
+  let segPolys = '';
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p1 = pts[i], p2 = pts[i + 1];
+    const x1 = toX(p1.d).toFixed(1), y1 = toY(p1.elev).toFixed(1);
+    const x2 = toX(p2.d).toFixed(1), y2 = toY(p2.elev).toFixed(1);
+    const yb = (padT + plotH).toFixed(1);
+    const fill = p2.visible ? 'rgba(16,185,129,0.28)' : 'rgba(239,68,68,0.32)';
+    const stroke = p2.visible ? '#10b981' : '#ef4444';
+    segPolys += `<polygon points="${x1},${yb} ${x1},${y1} ${x2},${y2} ${x2},${yb}" fill="${fill}"/>`;
+    segPolys += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="2.2"/>`;
+  }
+
+  // Línea recta LOS A -> B
+  const losColor = losBlocked ? '#f43f5e' : '#34d399';
+  const losSvg = `<line x1="${toX(0).toFixed(1)}" y1="${toY(h0).toFixed(1)}" x2="${toX(totalDistM).toFixed(1)}" y2="${toY(hEnd).toFixed(1)}" stroke="${losColor}" stroke-width="1.6" stroke-dasharray="5,3"/>`;
+
+  // Marcadores Cresta Topográfica (CT) y Cresta Militar (CM)
+  const pTop = pts[topIdx], pMil = pts[milIdx];
+  const ctSvg = `<circle cx="${toX(pTop.d).toFixed(1)}" cy="${toY(pTop.elev).toFixed(1)}" r="3.5" fill="#fbbf24" stroke="#000" stroke-width="1"/>
+                 <text x="${toX(pTop.d).toFixed(1)}" y="${Math.max(10, toY(pTop.elev) - 6).toFixed(1)}" fill="#fbbf24" font-size="8.5" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">▲ CT</text>`;
+  const cmSvg = (milIdx !== topIdx)
+    ? `<circle cx="${toX(pMil.d).toFixed(1)}" cy="${toY(pMil.elev).toFixed(1)}" r="3.5" fill="#38bdf8" stroke="#000" stroke-width="1"/>
+       <text x="${toX(pMil.d).toFixed(1)}" y="${Math.max(10, toY(pMil.elev) - 6).toFixed(1)}" fill="#38bdf8" font-size="8.5" font-weight="700" font-family="JetBrains Mono, monospace" text-anchor="middle">◆ CM</text>`
+    : '';
+
+  const isLight = document.body.classList.contains('light-mode');
+  const bgSvg = isLight ? '#f8fafc' : '#05080f';
+
   document.getElementById('profileSvgBox').innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:#05080f;border-radius:8px;width:100%;height:auto;">
+    <svg id="profileInteractiveSvg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:${bgSvg};border-radius:8px;width:100%;height:auto;cursor:crosshair;">
       ${gridSvg}
-      <polygon points="${areaCoords}" fill="rgba(56, 189, 248, 0.22)"/>
-      <polyline points="${lineCoords}" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
-      <circle cx="${toX(0)}" cy="${toY(pts[0].elev)}" r="4.5" fill="#10b981" stroke="#fff" stroke-width="1.5"/>
-      <circle cx="${toX(totalDistM)}" cy="${toY(pts[pts.length - 1].elev)}" r="4.5" fill="#f43f5e" stroke="#fff" stroke-width="1.5"/>
+      ${segPolys}
+      ${losSvg}
+      ${ctSvg}
+      ${cmSvg}
+      <line id="profileCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#facc15" stroke-width="1.2" stroke-dasharray="3,2" style="display:none;"/>
+      <circle id="profileDot" cx="0" cy="0" r="4" fill="#facc15" stroke="#000" stroke-width="1.2" style="display:none;"/>
+      <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent"
+        onmousemove="onProfileSvgHover(evt, ${padL}, ${plotW}, ${padT}, ${plotH}, ${eBase}, ${eTop})"
+        onmouseleave="onProfileSvgLeave()"/>
     </svg>`;
-  document.getElementById('modalProfile').classList.remove('hidden');
+
+  document.getElementById('profileDock').classList.remove('hidden');
 }
 
+window.onProfileSvgHover = function(evt, padL, plotW, padT, plotH, eBase, eTop) {
+  const pd = state.profileData;
+  if (!pd || !pd.pts.length) return;
+  const svg = document.getElementById('profileInteractiveSvg');
+  if (!svg) return;
+  const rect = svg.getBoundingClientRect();
+  const relX = ((evt.clientX - rect.left) / rect.width) * 720;
+  const frac = Math.min(1, Math.max(0, (relX - padL) / plotW));
+  const idx = Math.min(pd.pts.length - 1, Math.max(0, Math.round(frac * (pd.pts.length - 1))));
+  const p = pd.pts[idx];
+
+  const cx = padL + (p.d / pd.totalDistM) * plotW;
+  const cy = padT + plotH - ((p.elev - eBase) / (eTop - eBase)) * plotH;
+  const ch = document.getElementById('profileCrosshair');
+  const dot = document.getElementById('profileDot');
+  if (ch) { ch.setAttribute('x1', cx); ch.setAttribute('x2', cx); ch.style.display = 'block'; }
+  if (dot) { dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.style.display = 'block'; }
+
+  // Mover marcador en tiempo real en el mapa
+  const map = state.profileMapRef || state.terrainMap;
+  if (map) {
+    if (!state.profileHoverMarker) {
+      state.profileHoverMarker = L.circleMarker([p.lat, p.lng], { radius: 7, color: '#000', weight: 2, fillColor: '#facc15', fillOpacity: 1 }).addTo(map);
+    } else {
+      state.profileHoverMarker.setLatLng([p.lat, p.lng]);
+    }
+  }
+
+  const th = FORCE_THRESHOLDS[state.force];
+  const cls = p.slope >= th.imped ? 'IMPEDITIVO' : (p.slope >= th.restr ? 'RESTRICTIVO' : 'ADECUADO');
+  const visTxt = p.visible ? 'Visible' : 'Espacio Muerto';
+  const ro = document.getElementById('profileHoverReadout');
+  if (ro) {
+    ro.firstElementChild.textContent = `Dist: ${(p.d / 1000).toFixed(2)} km · Cota: ${Math.round(p.elev)} m · Pend: ${p.slope.toFixed(1)}% (${cls}) · ${visTxt}`;
+  }
+};
+
+window.onProfileSvgLeave = function() {
+  const ch = document.getElementById('profileCrosshair');
+  const dot = document.getElementById('profileDot');
+  if (ch) ch.style.display = 'none';
+  if (dot) dot.style.display = 'none';
+  const map = state.profileMapRef || state.terrainMap;
+  if (state.profileHoverMarker && map) { try { map.removeLayer(state.profileHoverMarker); } catch (_) {} state.profileHoverMarker = null; }
+};
+
 function clearElevationProfile() {
-  if (state.profileLayer && state.terrainMap) { state.terrainMap.removeLayer(state.profileLayer); state.profileLayer = null; }
+  clearProfileMapLayers();
   state.profileStartPt = null;
-  document.getElementById('modalProfile').classList.add('hidden');
+  state.profileData = null;
+  document.getElementById('profileDock').classList.add('hidden');
 }

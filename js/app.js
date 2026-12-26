@@ -1,4 +1,38 @@
 
+function setSidebarCollapsed(collapsed) {
+  state.sidebarCollapsed = collapsed;
+  ['terrainSidebar', 'cmocSidebar'].forEach(id => document.getElementById(id)?.classList.toggle('collapsed', collapsed));
+  ['btnExpandTerrain', 'btnExpandCMOC'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !collapsed));
+  setTimeout(() => {
+    refreshMapSize(state.terrainMap);
+    refreshMapSize(state.cmocMap);
+  }, 240);
+}
+
+function applyTheme(theme) {
+  state.theme = theme;
+  const isLight = theme === 'light';
+  document.body.classList.toggle('light-mode', isLight);
+  const btn = document.getElementById('btnToggleTheme');
+  if (btn) btn.textContent = isLight ? '☾' : '☀';
+  try { localStorage.setItem('vm_theme', theme); } catch (_) {}
+  if (state.profileData) {
+    renderDynamicProfileDock(state.profileData.pathCoords, state.profileData.title, state.profileMapRef);
+  }
+}
+
+function toggleTheme() {
+  applyTheme(state.theme === 'light' ? 'dark' : 'light');
+}
+
+function initSavedTheme() {
+  try {
+    const saved = localStorage.getItem('vm_theme');
+    if (saved === 'light' || saved === 'dark') applyTheme(saved);
+  } catch (_) {}
+}
+
+
 function togglePresentationMode(forceState = null) {
   const active = forceState !== null ? forceState : !document.body.classList.contains('presentation-mode');
   document.body.classList.toggle('presentation-mode', active);
@@ -90,7 +124,19 @@ window.onload = function() {
   bindClick('btnFloatSidebarTerrain', toggleMobileSidebar);
   bindClick('btnFloatSidebarCMOC', toggleMobileSidebar);
   document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  document.querySelectorAll('.acc-toggle').forEach(btn => btn.addEventListener('click', () => document.getElementById(btn.dataset.acc)?.classList.toggle('hidden')));
+  document.querySelectorAll('.acc-toggle').forEach(btn => btn.addEventListener('click', () => {
+    const target = document.getElementById(btn.dataset.acc);
+    if (!target) return;
+    const wasHidden = target.classList.contains('hidden');
+    const sidebar = btn.closest('.sidebar');
+    if (sidebar) {
+      sidebar.querySelectorAll('.acc-toggle').forEach(other => {
+        const el = document.getElementById(other.dataset.acc);
+        if (el && el !== target) el.classList.add('hidden');
+      });
+    }
+    target.classList.toggle('hidden', !wasHidden);
+  }));
 
   // Globales
   bindClick('btnSaveProject', saveProjectJSON);
@@ -112,9 +158,19 @@ window.onload = function() {
   // 1. AO
   bindClick('btnEraseTerrain', () => setTerrainDrawMode('erase'));
   bindClick('btnToggleCOC', toggleCombinedCOC);
+  bindClick('btnExportCOCKMZ', exportCOCKMZ);
   bindClick('btnElevationProfile', startElevationProfile);
-  bindClick('btnCloseProfile', () => document.getElementById('modalProfile').classList.add('hidden'));
+  bindClick('btnCloseProfile', () => document.getElementById('profileDock').classList.add('hidden'));
   bindClick('btnClearProfile', clearElevationProfile);
+  document.getElementById('inProfileObsH')?.addEventListener('change', () => {
+    if (state.profileData) renderDynamicProfileDock(state.profileData.pathCoords, state.profileData.title, state.profileMapRef);
+  });
+  bindClick('btnCollapseTerrain', () => setSidebarCollapsed(true));
+  bindClick('btnExpandTerrain', () => setSidebarCollapsed(false));
+  bindClick('btnCollapseCMOC', () => setSidebarCollapsed(true));
+  bindClick('btnExpandCMOC', () => setSidebarCollapsed(false));
+  bindClick('btnToggleTheme', toggleTheme);
+  initSavedTheme();
   bindClick('btnDrawAO', () => setTerrainDrawMode('ao'));
   bindClick('btnDrawAOFreehand', () => setTerrainDrawMode('ao_freehand'));
   bindClick('btnLoadSampleAO', loadSampleAO);

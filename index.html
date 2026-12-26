@@ -182,9 +182,13 @@
           class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold cursor-pointer transition">
           PDF
         </button>
+        <button id="btnToggleTheme" type="button" title="Cambiar Modo Claro / Oscuro"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-amber-300 text-xs font-bold cursor-pointer transition">
+          ☀
+        </button>
         <button id="btnPresentationMode" type="button" title="Modo Exposición (Pantalla Completa)"
           class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition">
-          ⛶ Exponer
+          ⛶
         </button>
       </div>
     </header>
@@ -194,22 +198,16 @@
     <!-- ===================================================================== -->
     <section id="viewTerreno" class="tab-view">
             <aside id="terrainSidebar" class="sidebar">
-        <div class="px-3 pt-2.5 pb-2 bg-obsidian-950/90 border-b border-slate-800 space-y-1.5 shrink-0">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">9 Factores ME 1-132</span>
-            <button id="btnEraseTerrain" type="button" title="Haz clic en cualquier elemento del mapa para borrarlo (o usa clic derecho)"
-              class="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[10.5px] font-semibold cursor-pointer transition">
-              ⌫ Borrador
+        <div class="px-3 py-2 bg-obsidian-950/90 border-b border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Terreno · ME 1-132</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btnEraseTerrain" type="button" title="Borrador: clic en cualquier elemento del mapa para eliminarlo"
+              class="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold cursor-pointer transition">
+              ⌫
             </button>
-          </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button id="btnToggleCOC" type="button" title="Fusiona en una sola capa todo lo Impeditivo (Relieve, Veg, Suelo, Hidro, Localidades, Inundaciones)"
-              class="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[11px] font-bold cursor-pointer transition">
-              ◈ Calco COC
-            </button>
-            <button id="btnElevationProfile" type="button" title="Traza una línea entre 2 puntos para ver el perfil topográfico de elevación y pendiente"
-              class="py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-[11px] font-bold cursor-pointer transition">
-              ⛰ Perfil DEM
+            <button id="btnCollapseTerrain" type="button" title="Contraer panel lateral"
+              class="hidden md:inline-flex items-center px-2 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-slate-300 text-[11px] font-bold cursor-pointer transition">
+              ◀
             </button>
           </div>
         </div>
@@ -223,7 +221,7 @@
               </span>
               <span id="badgeAO" class="text-[10px] font-mono-tac px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300">0 pts</span>
             </button>
-            <div id="accAO" class="p-3 space-y-2.5 border-t border-slate-800/80">
+            <div id="accAO" class="hidden p-3 space-y-2.5 border-t border-slate-800/80">
               <div class="grid grid-cols-2 gap-1.5">
                 <button id="btnDrawAO" type="button" class="py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition">
                   Trazar (Puntos)
@@ -310,7 +308,7 @@
               </span>
               <span id="badgeRelieve" class="text-[10px] font-mono-tac px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300">Sin DEM</span>
             </button>
-            <div id="accRelieve" class="p-3 space-y-2.5 border-t border-slate-800/80">
+            <div id="accRelieve" class="hidden p-3 space-y-2.5 border-t border-slate-800/80">
               <button id="btnAnalyzeDEM" type="button" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide cursor-pointer shadow-md shadow-emerald-500/15 transition">
                 Analizar Relieve (DEM)
               </button>
@@ -567,8 +565,27 @@
                 <button id="btnClearCcmmFx" type="button" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Limpiar</button>
               </div>
               <div id="ccmmFxList" class="max-h-28 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800/80 rounded-lg p-1.5 text-[10.5px] text-slate-300"><div class="text-center italic py-1 text-slate-500">Sin zonas afectadas</div></div>
-              <button id="btnExportCcmmFxKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">Exportar Efectos CCMM (KMZ)</button>
+              <button id="btnExportCcmmFxKMZ" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">KMZ Efectos CCMM</button>
             </div>
+          </div>
+
+          <!-- BLOQUE FINAL: CALCO COC COMPLETO + PERFIL DEM -->
+          <div class="bg-obsidian-850 border border-slate-800/90 rounded-xl p-2.5 space-y-1.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">Síntesis &amp; Análisis</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btnToggleCOC" type="button" title="Fusiona en una sola capa todo lo Impeditivo (Relieve, Veg, Suelo, Hidro, Localidades, Inundaciones)"
+                class="py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[11px] font-bold cursor-pointer transition">
+                ◈ Calco COC
+              </button>
+              <button id="btnExportCOCKMZ" type="button" title="Exporta el Calco de Obstáculos Combinados (COC) completo a KMZ"
+                class="py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[11px] font-bold cursor-pointer transition">
+                ⬇ KMZ COC
+              </button>
+            </div>
+            <button id="btnElevationProfile" type="button" title="Perfil topográfico dinámico con Línea de Vista (LOS), Cresta Militar y sincronización en el mapa"
+              class="w-full py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 text-[11px] font-bold cursor-pointer transition">
+              ⛰ Perfil DEM / LOS
+            </button>
           </div>
 
         </div>
@@ -578,9 +595,10 @@
       <main class="map-stage">
         <div id="terrainMap"></div>
 
+        <button id="btnExpandTerrain" type="button" title="Expandir panel lateral" class="expand-tab-btn hidden">▶</button>
         <button id="btnFloatSidebarTerrain" type="button"
           class="md:hidden absolute top-3 left-14 z-[1050] px-3 py-1.5 rounded-lg bg-obsidian-900/95 border border-emerald-500/50 text-emerald-300 text-xs font-semibold shadow-xl cursor-pointer">
-          Panel / Mapa
+          Panel
         </button>
 
         <div id="terrainBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1050] px-4 py-1.5 rounded-full bg-obsidian-950/95 backdrop-blur border border-amber-400/70 text-amber-300 text-xs font-mono-tac font-semibold shadow-xl text-center max-w-[90%]"></div>
@@ -592,7 +610,7 @@
           <div id="inspClass" class="font-bold text-emerald-400">Clase: --</div>
         </div>
 
-        <div id="terrainCoordsBar" class="absolute bottom-9 left-3 z-[1050] bg-obsidian-950/90 backdrop-blur-md border border-slate-700/70 rounded-lg px-3 py-1 text-[10.5px] font-mono-tac text-slate-200 shadow-lg whitespace-nowrap">
+        <div id="terrainCoordsBar" class="absolute bottom-12 left-3 z-[1050] bg-obsidian-950/90 backdrop-blur-md border border-slate-700/70 rounded-lg px-3 py-1 text-[10.5px] font-mono-tac text-slate-200 shadow-lg whitespace-nowrap">
           UTM: 18S 315200E 8681200N | WGS84: -11.94300, -76.69700
         </div>
       </main>
@@ -851,12 +869,18 @@
     <section id="viewCOC" class="tab-view hidden">
       <aside id="cmocSidebar" class="sidebar">
         <div class="p-3 bg-obsidian-950/90 border-b border-slate-800 space-y-2 shrink-0">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">COC / CMOC (ME 1-132)</span>
-            <button id="btnExportCMOCGeneralKMZ" type="button"
-              class="px-2.5 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[11px] font-semibold cursor-pointer">
-              KMZ General (6)
-            </button>
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">COC / CMOC</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnExportCMOCGeneralKMZ" type="button" title="Exportar KMZ General de CMOC (6 capas)"
+                class="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[10.5px] font-semibold cursor-pointer">
+                KMZ (6)
+              </button>
+              <button id="btnCollapseCMOC" type="button" title="Contraer panel lateral"
+                class="hidden md:inline-flex items-center px-2 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-slate-300 text-[11px] font-bold cursor-pointer transition">
+                ◀
+              </button>
+            </div>
           </div>
           <div class="grid grid-cols-3 gap-1.5">
             <button id="btnSyncCMOC" type="button"
@@ -882,7 +906,7 @@
               <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">1. Corredores (CM) y DDAA</span>
               <span id="badgeCM" class="text-[10px] font-mono-tac px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">0 CM / 0 DDAA</span>
             </button>
-            <div id="accCMOC1" class="p-3 space-y-2.5 border-t border-slate-800/80">
+            <div id="accCMOC1" class="hidden p-3 space-y-2.5 border-t border-slate-800/80">
               <div>
                 <label class="text-[10px] uppercase tracking-wider text-slate-500 block mb-1">Escalón de Planeamiento</label>
                 <select id="selEchelon" class="w-full bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-white">
@@ -1048,9 +1072,10 @@
 
       <main class="map-stage">
         <div id="cmocMap"></div>
+        <button id="btnExpandCMOC" type="button" title="Expandir panel lateral" class="expand-tab-btn hidden">▶</button>
         <button id="btnFloatSidebarCMOC" type="button"
           class="md:hidden absolute top-3 left-14 z-[1050] px-3 py-1.5 rounded-lg bg-obsidian-900/95 border border-amber-500/50 text-amber-300 text-xs font-semibold shadow-xl cursor-pointer">
-          Panel / Mapa
+          Panel
         </button>
         <div id="cmocBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1050] px-4 py-1.5 rounded-full bg-obsidian-950/95 backdrop-blur border border-amber-400/70 text-amber-300 text-xs font-mono-tac font-semibold shadow-xl text-center max-w-[90%]"></div>
       </main>
@@ -1161,21 +1186,35 @@
   </div>
 
 
-  <!-- MODAL PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO) -->
-  <div id="modalProfile" class="hidden fixed inset-0 z-[4000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-obsidian-900 border border-slate-700 rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-2xl">
-      <div class="flex justify-between items-center border-b border-slate-800 pb-2.5">
-        <div>
-          <h3 class="text-sm font-bold text-sky-400">PERFIL DE ELEVACIÓN (CORTE TOPOGRÁFICO DEM)</h3>
-          <div id="profileMeta" class="text-[11px] font-mono-tac text-slate-400 mt-0.5">Distancia: -- km | ΔH: -- m | Pendiente Máx: --%</div>
+  <!-- DOCK FLOTANTE INFERIOR: PERFIL DE ELEVACIÓN DEM + LOS + CRESTA MILITAR -->
+  <div id="profileDock" class="hidden space-y-1.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span id="profileTitle" class="text-xs font-bold text-sky-400 truncate">⛰ PERFIL DEM · LOS</span>
+          <span id="profileLosBadge" class="text-[10px] font-mono-tac px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">LOS --</span>
         </div>
-        <button id="btnCloseProfile" type="button" class="text-slate-400 hover:text-white text-lg font-bold cursor-pointer">✕</button>
+        <div id="profileMeta" class="text-[10.5px] font-mono-tac text-slate-400 truncate">Dist: -- | ΔH: -- | Pend. Máx: --%</div>
       </div>
-      <div id="profileSvgBox" class="w-full overflow-x-auto bg-obsidian-950 border border-slate-800 rounded-xl p-3"></div>
-      <div class="flex justify-between items-center text-[11px] text-slate-400">
-        <span>Útil para identificar crestas topográficas vs. crestas militares, desenfiladas y líneas de vista.</span>
-        <button id="btnClearProfile" type="button" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold cursor-pointer">Limpiar Corte</button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <label class="flex items-center gap-1 text-[10px] font-mono-tac text-slate-400" title="Altura de observador o antena en punto A (m)">
+          <span>H-Obs:</span>
+          <input id="inProfileObsH" type="number" min="1" max="100" value="2" class="w-12 bg-obsidian-950 border border-slate-700 rounded px-1.5 py-0.5 text-[10.5px] text-white font-mono-tac" />
+          <span>m</span>
+        </label>
+        <button id="btnClearProfile" type="button" title="Limpiar corte del mapa" class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[10.5px] font-semibold cursor-pointer">🗑</button>
+        <button id="btnCloseProfile" type="button" title="Cerrar panel" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold cursor-pointer">✕</button>
       </div>
+    </div>
+    <div id="profileSvgBox" class="w-full overflow-x-auto"></div>
+    <div id="profileHoverReadout" class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tac text-slate-400">
+      <span>Mueve el cursor sobre el perfil para inspeccionar el mapa en vivo.</span>
+      <span class="flex items-center gap-2">
+        <span class="text-emerald-400">━ Visible</span>
+        <span class="text-rose-400">━ Bloqueado</span>
+        <span class="text-amber-300">▲ CT (Topog.)</span>
+        <span class="text-sky-300">◆ CM (Militar)</span>
+      </span>
     </div>
   </div>
 
