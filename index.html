@@ -856,12 +856,19 @@
                 </select>
                 <input id="inCustomRadius" type="number" value="1200" min="100" max="15000" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs font-mono-tac text-white" placeholder="Radio (m)" />
               </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btnFireModeNormal" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-obsidian-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer transition">Alcance Normal</button>
+                <button id="btnFireModeRealistic" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/20 border border-rose-400/60 text-rose-200 cursor-pointer transition">Alcance Realista</button>
+              </div>
               <button id="btnPlaceFire" type="button"
                 class="w-full py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-300 text-xs font-bold cursor-pointer">
-                Colocar Alcance Real (DEM)
+                Colocar Punto (Modo Continuo)
               </button>
+              <div id="fireList" class="max-h-32 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800 rounded-lg p-1.5 text-[10.5px] text-slate-300">
+                <div class="text-center italic py-1 text-slate-500">Sin puntos de observación/tiro</div>
+              </div>
               <p class="text-[10px] text-slate-400 leading-relaxed">
-                Al cruzarse 2 o más campos de tiro, se calcula automáticamente la <strong class="text-rose-300">Zona de Muerte</strong>.
+                Al cruzarse 2 o más alcances, se calcula automáticamente la <strong class="text-rose-300">Zona de Muerte</strong>.
               </p>
               <div class="grid grid-cols-2 gap-1.5">
                 <button id="btnClearFire" type="button" class="py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer">Limpiar</button>

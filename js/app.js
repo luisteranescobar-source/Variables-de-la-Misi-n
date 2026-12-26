@@ -31,7 +31,7 @@ function updateCoordFormatUI() {
   if (mode === 'gms') document.getElementById('inputsGMS').classList.remove('hidden');
   if (mode === 'utm') document.getElementById('inputsUTM').classList.remove('hidden');
   if (mode === 'mgrs') document.getElementById('inputsMGRS').classList.remove('hidden');
-  rebuildAO(false);
+  rebuildAO(false); if (typeof renderFireList === 'function') renderFireList();
 }
 
 function addPointBySelectedFormat() {
@@ -228,6 +228,8 @@ window.onload = function() {
   bindClick('btnExportCMKMZ', () => (state.cmItems.length || state.ddaaItems.length) ? downloadKMZ(`CM_DDAA_${dStr()}.kmz`, kmlCM() + kmlDDAA()) : showToast('Sin CM/DDAA.', 'warn'));
 
   bindClick('btnDetectPeaks', detectPeaks); bindClick('btnPlaceFire', () => setCMOCMode('fire'));
+  bindClick('btnFireModeNormal', () => setFireViewMode('normal'));
+  bindClick('btnFireModeRealistic', () => setFireViewMode('realistic'));
   bindClick('btnClearFire', () => { state.fireItems = []; state.killZones = []; renderFireAndKillZones(); });
   bindClick('btnExportFireKMZ', () => state.fireItems.length ? downloadKMZ(`Tiro_ZM_${dStr()}.kmz`, kmlFire() + kmlKill()) : showToast('Sin Campos de Tiro.', 'warn'));
 

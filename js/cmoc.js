@@ -1,8 +1,9 @@
 // =========================================================================
-// CMOC.JS — Interfaz 3: COC / CMOC Doctrinal (ME 1-132) — v8
-// - Corredores de Movilidad (>——<) a escala real con magnitud en el centro
-// - DDAA como flecha hueca envolvente de 2+ corredores
-// - Observación y Campos de Tiro: Líneas de fe (crestas), cotas arrastrables y Viewshed real (DEM)
+// CMOC.JS — Interfaz 3: COC / CMOC Doctrinal (ME 1-132) — v11
+// - Corredores (>——<) en modo continuo + brillo al seleccionar en lista
+// - DDAA: flechas huecas curvas (spline) + bifurcación limpia en ramas
+// - Líneas de Fe (Crestas) reales detectadas sobre toda la grilla DEM
+// - Observación y Campos de Tiro: Alcance Normal vs Realista (DEM) + listado con coordenadas
 // - Cubiertas y Abrigos: Abrigos por línea de vista invertida + Cubiertas de vegetación
 // =========================================================================
 
@@ -37,7 +38,7 @@ function initCMOCMap() {
     if (state.cmocMode === 'cm_start') {
       state.cmStartPt = { lat, lng };
       state.cmocMode = 'cm_end';
-      document.getElementById('cmocBanner').textContent = 'CORREDOR (CM): Clic en el punto destino para fijar longitud y orientación';
+      document.getElementById('cmocBanner').textContent = 'CORREDOR (CM) [CONTINUO]: Clic en el destino (Esc o botón para salir)';
     } else if (state.cmocMode === 'cm_end') {
       finalizeCM(state.cmStartPt, { lat, lng });
     } else if (state.cmocMode === 'fire') {
@@ -51,6 +52,10 @@ function initCMOCMap() {
       addPC(lat, lng, `PC-${state.pcItems.length + 1}`, 'Terreno clave agregado manualmente');
       setCMOCMode('none');
     }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && state.cmocMode !== 'none') setCMOCMode('none');
   });
 
   state.cmocMap = map;
@@ -76,7 +81,12 @@ function attachCmocEraser(layer, onDelete, itemName) {
 }
 
 function setCMOCMode(mode) {
-  state.cmocMode = (state.cmocMode === mode) ? 'none' : mode;
+  // Si se vuelve a pulsar el mismo botón (incluyendo cm_end cuando se pulsa cm_start), desactivar
+  if (state.cmocMode === mode || (mode === 'cm_start' && state.cmocMode === 'cm_end')) {
+    state.cmocMode = 'none';
+  } else {
+    state.cmocMode = mode;
+  }
   const mapEl = document.getElementById('cmocMap'), banner = document.getElementById('cmocBanner');
   ['btnPlaceCM', 'btnPlaceFire', 'btnPlaceShelterObs', 'btnPlaceCoverManual', 'btnPlacePC', 'btnEraseCMOC']
     .forEach(id => document.getElementById(id)?.classList.remove('tool-active'));
@@ -94,9 +104,9 @@ function setCMOCMode(mode) {
       cover_manual: 'btnPlaceCoverManual', pc: 'btnPlacePC', erase: 'btnEraseCMOC'
     };
     const texts = {
-      cm_start: 'CORREDOR (CM): Clic en el inicio del corredor (ancho dinámico en vivo)',
-      fire: 'OBSERVACIÓN / CAMPO DE TIRO: Clic en una cota o punto del mapa (cálculo real con DEM)',
-      shelter_obs: 'ABRIGOS (LÍNEA DE VISTA INVERTIDA): Clic en el punto de observación/fuego enemigo',
+      cm_start: 'CORREDOR (CM) [MODO CONTINUO]: Clic inicio → Clic fin (pulsa el botón o Esc para salir)',
+      fire: 'OBSERVACIÓN / TIRO [MODO CONTINUO]: Clic para colocar puntos (pulsa el botón o Esc para salir)',
+      shelter_obs: 'ABRIGOS: Clic en el Punto de Vista del Enemigo',
       cover_manual: 'CUBIERTA MANUAL: Clic en el mapa para marcar área de cubierta',
       pc: 'PUNTO CRÍTICO: Clic en el mapa para ubicar el Terreno Clave',
       erase: 'MODO BORRADOR CMOC: Clic sobre cualquier elemento para eliminarlo'
@@ -137,85 +147,143 @@ function latLngDeltaM(p1, p2) {
   };
 }
 
-// Construye la geometría doctrinal >——< a escala real en metros
 function buildCorridorGeometry(start, end, widthM) {
   const { dx, dy } = latLngDeltaM(start, end);
   const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  const ux = dx / len, uy = dy / len;       // vector unitario eje
-  const px = -uy, py = ux;                  // vector unitario perpendicular
+  const ux = dx / len, uy = dy / len;
+  const px = -uy, py = ux;
   const halfW = widthM / 2;
   const forkDepth = Math.min(len * 0.22, Math.max(120, halfW * 0.65));
 
-  // Horquilla inicio (>): sale hacia atrás y se abre a widthM de punta a punta
   const sTop = offsetLatLngM(start.lat, start.lng, -ux * forkDepth + px * halfW, -uy * forkDepth + py * halfW);
   const sBot = offsetLatLngM(start.lat, start.lng, -ux * forkDepth - px * halfW, -uy * forkDepth - py * halfW);
-
-  // Horquilla fin (<): sale hacia adelante y se abre a widthM de punta a punta
   const eTop = offsetLatLngM(end.lat, end.lng, ux * forkDepth + px * halfW, uy * forkDepth + py * halfW);
   const eBot = offsetLatLngM(end.lat, end.lng, ux * forkDepth - px * halfW, uy * forkDepth - py * halfW);
-
   const mid = { lat: (start.lat + end.lat) / 2, lng: (start.lng + end.lng) / 2 };
-  const angleDeg = Math.atan2(dx, dy) * 180 / Math.PI; // rumbo geográfico
 
-  return {
-    axis: [start, end],
-    forkStart: [sTop, start, sBot],
-    forkEnd: [eTop, end, eBot],
-    mid,
-    angleDeg
-  };
+  return { axis: [start, end], forkStart: [sTop, start, sBot], forkEnd: [eTop, end, eBot], mid };
 }
 
-// Construye la flecha hueca envolvente para DDAA que encierra 2+ corredores
-function buildDdaaArrowPolygon(corridors) {
-  // Dirección promedio de los corredores
-  let sumDx = 0, sumDy = 0, sumLat = 0, sumLng = 0, cnt = 0;
-  corridors.forEach(c => {
-    const d = latLngDeltaM(c.start, c.end);
-    sumDx += d.dx; sumDy += d.dy;
-    sumLat += c.start.lat + c.end.lat; sumLng += c.start.lng + c.end.lng; cnt += 2;
-  });
-  const origin = { lat: sumLat / cnt, lng: sumLng / cnt };
-  const mag = Math.sqrt(sumDx * sumDx + sumDy * sumDy) || 1;
-  const ux = sumDx / mag, uy = sumDy / mag;
-  const px = -uy, py = ux;
+// Suavizado Chaikin para curvas suaves de DDAA
+function smoothPolylineChaikin(pts, iterations = 2) {
+  let cur = pts;
+  for (let it = 0; it < iterations; it++) {
+    if (cur.length < 3) break;
+    const next = [cur[0]];
+    for (let i = 0; i < cur.length - 1; i++) {
+      const a = cur[i], b = cur[i + 1];
+      next.push({ lat: a.lat * 0.75 + b.lat * 0.25, lng: a.lng * 0.75 + b.lng * 0.25 });
+      next.push({ lat: a.lat * 0.25 + b.lat * 0.75, lng: a.lng * 0.25 + b.lng * 0.75 });
+    }
+    next.push(cur[cur.length - 1]);
+    cur = next;
+  }
+  return cur;
+}
 
-  // Proyectar todos los vértices de horquillas de todos los corredores en (u, p)
-  let minU = Infinity, maxU = -Infinity, minP = Infinity, maxP = -Infinity;
-  corridors.forEach(c => {
-    const g = buildCorridorGeometry(c.start, c.end, c.widthM);
-    [...g.forkStart, ...g.forkEnd].forEach(pt => {
-      const d = latLngDeltaM(origin, pt);
-      const u = d.dx * ux + d.dy * uy;
-      const p = d.dx * px + d.dy * py;
-      if (u < minU) minU = u; if (u > maxU) maxU = u;
-      if (p < minP) minP = p; if (p > maxP) maxP = p;
+// Construye flecha hueca CURVA siguiendo la trayectoria de los corredores (y soporta bifurcación)
+function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
+  // Ordenar corredores según su proyección sobre la dirección general de avance
+  let sumDx = 0, sumDy = 0;
+  corridors.forEach(c => { const d = latLngDeltaM(c.start, c.end); sumDx += d.dx; sumDy += d.dy; });
+  const mag = Math.sqrt(sumDx * sumDx + sumDy * sumDy) || 1;
+  const gUx = sumDx / mag, gUy = sumDy / mag;
+  const ref = corridors[0].start;
+
+  const sorted = [...corridors].sort((a, b) => {
+    const ma = { lat: (a.start.lat + a.end.lat) / 2, lng: (a.start.lng + a.end.lng) / 2 };
+    const mb = { lat: (b.start.lat + b.end.lat) / 2, lng: (b.start.lng + b.end.lng) / 2 };
+    const da = latLngDeltaM(ref, ma), db = latLngDeltaM(ref, mb);
+    return (da.dx * gUx + da.dy * gUy) - (db.dx * gUx + db.dy * gUy);
+  });
+
+  // Agrupar corredores paralelos cercanos en "estaciones" a lo largo del eje
+  const stations = [];
+  sorted.forEach(c => {
+    const mid = { lat: (c.start.lat + c.end.lat) / 2, lng: (c.start.lng + c.end.lng) / 2 };
+    const d = latLngDeltaM(ref, mid);
+    const proj = d.dx * gUx + d.dy * gUy;
+    const last = stations[stations.length - 1];
+    if (last && Math.abs(proj - last.proj) < 650) {
+      last.items.push(c);
+      last.proj = (last.proj + proj) / 2;
+    } else {
+      stations.push({ proj, items: [c] });
+    }
+  });
+
+  // Construir espina dorsal (spine) curva pasando por el centro de cada estación
+  const rawSpine = [];
+  if (branchFromPt) rawSpine.push(branchFromPt);
+  else {
+    const first = stations[0].items;
+    rawSpine.push({
+      lat: first.reduce((s, c) => s + c.start.lat, 0) / first.length,
+      lng: first.reduce((s, c) => s + c.start.lng, 0) / first.length
+    });
+  }
+  stations.forEach(st => {
+    rawSpine.push({
+      lat: st.items.reduce((s, c) => s + (c.start.lat + c.end.lat) / 2, 0) / st.items.length,
+      lng: st.items.reduce((s, c) => s + (c.start.lng + c.end.lng) / 2, 0) / st.items.length
     });
   });
+  const lastItems = stations[stations.length - 1].items;
+  rawSpine.push({
+    lat: lastItems.reduce((s, c) => s + c.end.lat, 0) / lastItems.length,
+    lng: lastItems.reduce((s, c) => s + c.end.lng, 0) / lastItems.length
+  });
 
-  const padSide = 180;
-  const padBack = 160;
-  const halfShaft = Math.max(350, (maxP - minP) / 2 + padSide);
-  const centerP = (minP + maxP) / 2;
-  const shaftStartU = minU - padBack;
-  const headBaseU = maxU + 120;
-  const headTipU = headBaseU + Math.max(450, halfShaft * 1.1);
-  const headHalfW = halfShaft * 1.38;
+  const spine = smoothPolylineChaikin(rawSpine, 2);
 
-  const toLL = (u, p) => offsetLatLngM(origin.lat, origin.lng, ux * u + px * p, uy * u + py * p);
+  // Ancho envolvente basado en los corredores (más margen limpio)
+  let maxHalfW = 420;
+  stations.forEach(st => {
+    if (st.items.length === 1) {
+      maxHalfW = Math.max(maxHalfW, st.items[0].widthM * 0.58 + 140);
+    } else {
+      // Distancia transversal entre corredores paralelos + sus semianchos
+      let spread = 0;
+      for (let i = 0; i < st.items.length; i++) {
+        for (let j = i + 1; j < st.items.length; j++) {
+          const mi = { lat: (st.items[i].start.lat + st.items[i].end.lat) / 2, lng: (st.items[i].start.lng + st.items[i].end.lng) / 2 };
+          const mj = { lat: (st.items[j].start.lat + st.items[j].end.lat) / 2, lng: (st.items[j].start.lng + st.items[j].end.lng) / 2 };
+          spread = Math.max(spread, haversineM(mi.lat, mi.lng, mj.lat, mj.lng));
+        }
+      }
+      const avgW = st.items.reduce((s, c) => s + c.widthM, 0) / st.items.length;
+      maxHalfW = Math.max(maxHalfW, spread / 2 + avgW * 0.52 + 150);
+    }
+  });
 
-  // Contorno de flecha abierta por atrás (como en el boceto del usuario)
-  const outline = [
-    toLL(shaftStartU, centerP + halfShaft),
-    toLL(headBaseU,   centerP + halfShaft),
-    toLL(headBaseU,   centerP + headHalfW),
-    toLL(headTipU,    centerP),
-    toLL(headBaseU,   centerP - headHalfW),
-    toLL(headBaseU,   centerP - halfShaft),
-    toLL(shaftStartU, centerP - halfShaft)
-  ];
-  const tip = toLL(headTipU, centerP);
-  return { outline, tip };
+  // Calcular bordes izquierdo y derecho paralelos a la curva
+  const leftPts = [], rightPts = [];
+  for (let i = 0; i < spine.length; i++) {
+    const prev = spine[Math.max(0, i - 1)];
+    const next = spine[Math.min(spine.length - 1, i + 1)];
+    const d = latLngDeltaM(prev, next);
+    const l = Math.sqrt(d.dx * d.dx + d.dy * d.dy) || 1;
+    const ux = d.dx / l, uy = d.dy / l;
+    const px = -uy, py = ux;
+    leftPts.push(offsetLatLngM(spine[i].lat, spine[i].lng, px * maxHalfW, py * maxHalfW));
+    rightPts.push(offsetLatLngM(spine[i].lat, spine[i].lng, -px * maxHalfW, -py * maxHalfW));
+  }
+
+  // Punta de flecha en el extremo final siguiendo la tangente final
+  const pEnd = spine[spine.length - 1], pPrev = spine[spine.length - 2] || spine[0];
+  const dEnd = latLngDeltaM(pPrev, pEnd);
+  const lEnd = Math.sqrt(dEnd.dx * dEnd.dx + dEnd.dy * dEnd.dy) || 1;
+  const eUx = dEnd.dx / lEnd, eUy = dEnd.dy / lEnd;
+  const ePx = -eUy, ePy = eUx;
+
+  const headHalfW = maxHalfW * 1.38;
+  const headLen = Math.max(480, maxHalfW * 1.15);
+  const wingLeft  = offsetLatLngM(pEnd.lat, pEnd.lng, ePx * headHalfW, ePy * headHalfW);
+  const tip       = offsetLatLngM(pEnd.lat, pEnd.lng, eUx * headLen, eUy * headLen);
+  const wingRight = offsetLatLngM(pEnd.lat, pEnd.lng, -ePx * headHalfW, -ePy * headHalfW);
+
+  const outline = [...leftPts, wingLeft, tip, wingRight, ...rightPts.reverse()];
+  return { outline, tip, spine };
 }
 
 // =========================================================================
@@ -263,66 +331,116 @@ function updateCMPreview(lat, lng) {
 
 function finalizeCM(start, end) {
   const { widthM, spec } = computeDynamicWidthM((start.lat + end.lat) / 2, (start.lng + end.lng) / 2);
-  state.cmItems.push({
+  const newItem = {
     id: 'cm_' + Date.now(),
     name: `CM-${state.cmItems.length + 1} (${spec.cm})`,
     sym: spec.sym,
     side: state.cmocSide,
     echelon: spec.cm,
     start, end, widthM, selected: true
-  });
-  setCMOCMode('none');
+  };
+  state.cmItems.push(newItem);
+  // MODO CONTINUO: queda listo para el siguiente corredor sin desactivar el botón
+  state.cmStartPt = null;
+  state.cmocMode = 'cm_start';
+  if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
+  document.getElementById('cmocBanner').textContent = 'CORREDOR (CM) [MODO CONTINUO]: Listo para el siguiente inicio (botón o Esc para salir)';
   renderCMAndDDAA();
-  showToast(`Corredor ${spec.cm} (${widthM} m) trazado.`, 'success');
+  showToast(`Corredor ${newItem.name} (${widthM} m) trazado.`, 'success');
 }
 
 function groupSelectedDDAA() {
   const sel = state.cmItems.filter(c => c.selected);
   if (sel.length < 2) return showToast('Selecciona al menos 2 Corredores para agrupar en DDAA.', 'warn');
-  const arrow = buildDdaaArrowPolygon(sel);
+
+  const selIds = new Set(sel.map(c => c.id));
+  // Detectar si comparte corredores base con una DDAA ya existente (ramificación limpia)
+  let sharedParent = null;
+  let sharedCms = [];
+  for (const existing of state.ddaaItems) {
+    const common = sel.filter(c => (existing.cmIds || []).includes(c.id));
+    if (common.length > 0 && common.length < sel.length) {
+      sharedParent = existing;
+      sharedCms = common;
+      break;
+    }
+  }
+
+  let arrow;
+  if (sharedParent) {
+    const exclusive = sel.filter(c => !(sharedParent.cmIds || []).includes(c.id));
+    // Punto de bifurcación: extremo final promedio de los corredores compartidos
+    const branchPt = {
+      lat: sharedCms.reduce((s, c) => s + c.end.lat, 0) / sharedCms.length,
+      lng: sharedCms.reduce((s, c) => s + c.end.lng, 0) / sharedCms.length
+    };
+    arrow = buildCurvedDdaaArrow(exclusive, branchPt);
+    showToast(`Rama DDAA D-${state.ddaaItems.length + 1} bifurcada limpiamente desde ${sharedParent.name}.`, 'success');
+  } else {
+    arrow = buildCurvedDdaaArrow(sel, null);
+    showToast(`DDAA curva D-${state.ddaaItems.length + 1} generada envolviendo ${sel.length} corredores.`, 'success');
+  }
+
   state.ddaaItems.push({
     id: 'ddaa_' + Date.now(),
     name: `D-${state.ddaaItems.length + 1}`,
     side: sel[0].side,
     outline: arrow.outline,
     tip: arrow.tip,
-    cmIds: sel.map(c => c.id)
+    cmIds: [...selIds],
+    branchedFrom: sharedParent ? sharedParent.id : null
   });
   renderCMAndDDAA();
-  showToast(`Dirección de Aproximación D-${state.ddaaItems.length} generada envolviendo ${sel.length} corredores.`, 'success');
 }
+
+window.highlightCM = function(cmId) {
+  state.highlightedCmId = (state.highlightedCmId === cmId) ? null : cmId;
+  const target = state.cmItems.find(c => c.id === state.highlightedCmId);
+  if (target && state.cmocMap) {
+    const mid = { lat: (target.start.lat + target.end.lat) / 2, lng: (target.start.lng + target.end.lng) / 2 };
+    state.cmocMap.panTo([mid.lat, mid.lng], { animate: true });
+  }
+  renderCMAndDDAA();
+};
 
 function renderCMAndDDAA() {
   if (!state.cmocGroups) return;
   state.cmocGroups.cm.clearLayers();
   state.cmocGroups.ddaa.clearLayers();
 
-  // Corredores (>——<) con magnitud en el centro
+  // Corredores (>——<) con magnitud en el centro y brillo si está resaltado
   state.cmItems.forEach((c, idx) => {
+    const isHl = state.highlightedCmId === c.id;
     const col = c.side === 'blue' ? '#3b82f6' : '#ef4444';
     const g = buildCorridorGeometry(c.start, c.end, c.widthM);
     const delFn = () => { state.cmItems.splice(idx, 1); renderCMAndDDAA(); };
 
-    const lAxis = L.polyline(g.axis.map(p => [p.lat, p.lng]), { color: col, weight: 3.2, opacity: 0.95 })
+    if (isHl) {
+      // Halo brillante dorado para identificar claramente el corredor seleccionado en la lista
+      L.polyline(g.axis.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
+      L.polyline(g.forkStart.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
+      L.polyline(g.forkEnd.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
+    }
+
+    const lAxis = L.polyline(g.axis.map(p => [p.lat, p.lng]), { color: isHl ? '#fef08a' : col, weight: isHl ? 4 : 3.2, opacity: 0.95 })
       .bindTooltip(`${c.name} [${c.sym || '|'}] | Ancho: ${c.widthM} m (Clic der. borrar)`).addTo(state.cmocGroups.cm);
-    const lS = L.polyline(g.forkStart.map(p => [p.lat, p.lng]), { color: col, weight: 3.2, opacity: 0.95 }).addTo(state.cmocGroups.cm);
-    const lE = L.polyline(g.forkEnd.map(p => [p.lat, p.lng]), { color: col, weight: 3.2, opacity: 0.95 }).addTo(state.cmocGroups.cm);
+    const lS = L.polyline(g.forkStart.map(p => [p.lat, p.lng]), { color: isHl ? '#fef08a' : col, weight: isHl ? 4 : 3.2, opacity: 0.95 }).addTo(state.cmocGroups.cm);
+    const lE = L.polyline(g.forkEnd.map(p => [p.lat, p.lng]), { color: isHl ? '#fef08a' : col, weight: isHl ? 4 : 3.2, opacity: 0.95 }).addTo(state.cmocGroups.cm);
     attachCmocEraser(lAxis, delFn, c.name);
     attachCmocEraser(lS, delFn, c.name);
     attachCmocEraser(lE, delFn, c.name);
 
-    // Símbolo de magnitud en el centro del eje
     const symMarker = L.marker([g.mid.lat, g.mid.lng], {
       icon: L.divIcon({
         className: '',
-        html: `<div style="background:#090e1a;border:1.5px solid ${col};color:#fff;padding:1px 6px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.8);">${c.sym || '|'}</div>`,
+        html: `<div style="background:#090e1a;border:${isHl ? '2px solid #facc15' : '1.5px solid ' + col};color:#fff;padding:1px 6px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:${isHl ? '0 0 14px #facc15' : '0 2px 6px rgba(0,0,0,0.8)'};">${c.sym || '|'}</div>`,
         iconSize: [28, 20], iconAnchor: [14, 10]
       })
     }).addTo(state.cmocGroups.cm);
     attachCmocEraser(symMarker, delFn, c.name);
   });
 
-  // DDAA (Flecha hueca envolvente)
+  // DDAA (Flechas huecas curvas / ramificadas)
   state.ddaaItems.forEach((d, idx) => {
     const col = d.side === 'blue' ? '#2563eb' : '#dc2626';
     const delFn = () => { state.ddaaItems.splice(idx, 1); renderCMAndDDAA(); };
@@ -344,85 +462,150 @@ function renderCMAndDDAA() {
   });
 
   const list = document.getElementById('cmList');
-  list.innerHTML = !state.cmItems.length ? '<div class="text-center italic py-1 text-slate-500">Sin Corredores</div>' : state.cmItems.map((c, i) => `
-    <label class="flex items-center justify-between bg-obsidian-900 px-2 py-1 rounded cursor-pointer">
-      <span class="flex items-center gap-1.5"><input type="checkbox" ${c.selected ? 'checked' : ''} onchange="toggleCMSelect(${i}, this.checked)" class="accent-amber-400" /><span class="${c.side === 'blue' ? 'text-blue-300' : 'text-rose-300'} font-semibold">${c.name} [${c.sym || '|'}]</span></span>
-      <span class="font-mono-tac text-[10px]">${c.widthM}m</span>
-    </label>`).join('');
+  list.innerHTML = !state.cmItems.length ? '<div class="text-center italic py-1 text-slate-500">Sin Corredores</div>' : state.cmItems.map((c, i) => {
+    const isHl = state.highlightedCmId === c.id;
+    return `
+    <div onclick="highlightCM('${c.id}')" class="flex items-center justify-between px-2 py-1 rounded cursor-pointer transition ${isHl ? 'bg-amber-500/20 border border-amber-400/70' : 'bg-obsidian-900 hover:bg-slate-800/90 border border-transparent'}">
+      <span class="flex items-center gap-1.5">
+        <input type="checkbox" ${c.selected ? 'checked' : ''} onclick="event.stopPropagation()" onchange="toggleCMSelect(${i}, this.checked)" class="accent-amber-400" />
+        <span class="${isHl ? 'text-amber-200' : (c.side === 'blue' ? 'text-blue-300' : 'text-rose-300')} font-semibold">${c.name} [${c.sym || '|'}]</span>
+      </span>
+      <span class="font-mono-tac text-[10px] ${isHl ? 'text-amber-300 font-bold' : 'text-slate-400'}">${c.widthM}m</span>
+    </div>`;
+  }).join('');
   updateCOCBadges();
 }
 window.toggleCMSelect = function(i, val) { if (state.cmItems[i]) state.cmItems[i].selected = val; };
 
 // =========================================================================
-// 2. OBSERVACIÓN Y CAMPOS DE TIRO (LÍNEAS DE FE, COTAS MÓVILES Y VIEWSHED)
+// 2. LÍNEAS DE FE (CRESTAS TOPOGRÁFICAS REALES SOBRE TODA LA GRILLA DEM)
 // =========================================================================
 function detectPeaks() {
   if (!state.dem) return showToast('Ejecuta "Analizar Relieve (DEM)" en la pestaña Terreno primero.', 'warn');
   const { width: W, height: H, bounds, elev } = state.dem;
-  const step = Math.max(4, Math.floor(Math.min(W, H) / 28));
-  const candidates = [];
 
-  for (let y = step; y < H - step; y += step) {
-    const lat = bounds.north - (y / H) * (bounds.north - bounds.south);
-    for (let x = step; x < W - step; x += step) {
-      const lng = bounds.west + (x / W) * (bounds.east - bounds.west);
+  // 1. Grilla de trabajo submuestreada (~95px) con suavizado para extraer crestas limpias
+  const gSize = 95;
+  const aspect = W / H;
+  const gW = aspect >= 1 ? gSize : Math.max(30, Math.round(gSize * aspect));
+  const gH = aspect >= 1 ? Math.max(30, Math.round(gSize / aspect)) : gSize;
+  const gElev = new Float32Array(gW * gH);
+  const gInAO = new Uint8Array(gW * gH);
+
+  let minE = Infinity, maxE = -Infinity;
+  for (let gy = 0; gy < gH; gy++) {
+    const lat = bounds.north - (gy / (gH - 1)) * (bounds.north - bounds.south);
+    const sy = Math.min(H - 1, Math.floor((gy / (gH - 1)) * (H - 1)));
+    for (let gx = 0; gx < gW; gx++) {
+      const lng = bounds.west + (gx / (gW - 1)) * (bounds.east - bounds.west);
+      const sx = Math.min(W - 1, Math.floor((gx / (gW - 1)) * (W - 1)));
+      const e = elev[sy * W + sx];
+      gElev[gy * gW + gx] = e;
       if (pointInPolygon(lat, lng, state.vertices)) {
-        candidates.push({ lat, lng, elev: elev[y * W + x], x, y });
+        gInAO[gy * gW + gx] = 1;
+        if (e < minE) minE = e;
+        if (e > maxE) maxE = e;
       }
     }
   }
-  candidates.sort((a, b) => b.elev - a.elev);
-  state.peaks = [];
-  for (const c of candidates) {
-    if (state.peaks.every(p => haversineM(p.lat, p.lng, c.lat, c.lng) > 650)) {
-      state.peaks.push({ lat: c.lat, lng: c.lng, elev: c.elev });
-      if (state.peaks.length >= 6) break;
+
+  // Suavizado 3x3 para eliminar micro-ruido
+  const sm = new Float32Array(gW * gH);
+  for (let y = 1; y < gH - 1; y++) {
+    for (let x = 1; x < gW - 1; x++) {
+      let s = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += gElev[(y + dy) * gW + (x + dx)];
+      sm[y * gW + x] = s / 9;
     }
   }
 
-  // Trazar Líneas de Fe (Crestas) locales desde cada cota dominante siguiendo la divisoria de aguas
-  state.ridgeLines = [];
-  state.peaks.forEach(pk => {
-    const line = traceRidgeFromPeak(pk.lat, pk.lng);
-    if (line.length >= 2) state.ridgeLines.push(line);
+  // 2. Detectar celdas de cresta (filo superior donde el terreno cae hacia ambos lados en al menos un eje)
+  const isRidge = new Uint8Array(gW * gH);
+  const elevFloor = minE + (maxE - minE) * 0.22; // descartar lomas mínimas en el fondo del valle
+  const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]]; // 4 ejes ortogonales/diagonales
+
+  for (let y = 2; y < gH - 2; y++) {
+    for (let x = 2; x < gW - 2; x++) {
+      const idx = y * gW + x;
+      if (!gInAO[idx] || sm[idx] < elevFloor) continue;
+      const e0 = sm[idx];
+      // Comprobar si es máximo transversal en alguno de los 4 ejes (con caída real a ambos lados)
+      let ridgeScore = 0;
+      for (const [dx, dy] of dirs) {
+        const eA = sm[(y + dy * 2) * gW + (x + dx * 2)];
+        const eB = sm[(y - dy * 2) * gW + (x - dx * 2)];
+        const dropA = e0 - eA, dropB = e0 - eB;
+        if (dropA > 3.5 && dropB > 3.5) {
+          ridgeScore = Math.max(ridgeScore, Math.min(dropA, dropB));
+        }
+      }
+      if (ridgeScore > 4.5) isRidge[idx] = 1;
+    }
+  }
+
+  // 3. Encadenar celdas de cresta en polilíneas continuas (principales y secundarias)
+  const visited = new Uint8Array(gW * gH);
+  const toLL = (gx, gy) => ({
+    lat: bounds.north - (gy / (gH - 1)) * (bounds.north - bounds.south),
+    lng: bounds.west + (gx / (gW - 1)) * (bounds.east - bounds.west)
   });
 
-  renderPeaksAndRidges();
-  showToast(`${state.peaks.length} cotas dominantes (arrastrables) y ${state.ridgeLines.length} líneas de fe trazadas.`, 'success');
-}
+  state.ridgeLines = [];
+  const ridgePeaks = [];
 
-function traceRidgeFromPeak(startLat, startLng) {
-  // Traza en dos direcciones opuestas siguiendo los puntos más altos locales (cresta)
-  const pts = [{ lat: startLat, lng: startLng }];
-  const stepM = 160;
-  let bestAng = 0, bestE = -Infinity;
-  for (let a = 0; a < 360; a += 30) {
-    const r = a * Math.PI / 180;
-    const p = offsetLatLngM(startLat, startLng, Math.sin(r) * stepM, Math.cos(r) * stepM);
-    const s = sampleDEMAt(p.lat, p.lng);
-    if (s && s.elev > bestE) { bestE = s.elev; bestAng = a; }
-  }
-  const walk = (angInit) => {
-    const seg = [];
-    let cur = { lat: startLat, lng: startLng }, ang = angInit;
-    for (let k = 0; k < 7; k++) {
-      let nextBest = null, nextE = -Infinity, nextAng = ang;
-      for (let da = -45; da <= 45; da += 15) {
-        const r = (ang + da) * Math.PI / 180;
-        const cand = offsetLatLngM(cur.lat, cur.lng, Math.sin(r) * stepM, Math.cos(r) * stepM);
-        if (!pointInPolygon(cand.lat, cand.lng, state.vertices)) continue;
-        const s = sampleDEMAt(cand.lat, cand.lng);
-        if (s && s.elev > nextE) { nextE = s.elev; nextBest = cand; nextAng = ang + da; }
+  for (let y = 2; y < gH - 2; y++) {
+    for (let x = 2; x < gW - 2; x++) {
+      const startIdx = y * gW + x;
+      if (!isRidge[startIdx] || visited[startIdx]) continue;
+
+      // Caminar siguiendo celdas de cresta vecinas (priorizando la más alta)
+      const chain = [];
+      let cx = x, cy = y;
+      while (true) {
+        const ci = cy * gW + cx;
+        visited[ci] = 1;
+        chain.push({ gx: cx, gy: cy, elev: sm[ci] });
+
+        let bestNx = -1, bestNy = -1, bestE = -Infinity;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 2 || nx >= gW - 2 || ny < 2 || ny >= gH - 2) continue;
+            const ni = ny * gW + nx;
+            if (isRidge[ni] && !visited[ni] && sm[ni] > bestE) {
+              bestE = sm[ni]; bestNx = nx; bestNy = ny;
+            }
+          }
+        }
+        if (bestNx < 0) break;
+        cx = bestNx; cy = bestNy;
       }
-      if (!nextBest) break;
-      seg.push(nextBest);
-      cur = nextBest; ang = nextAng;
+
+      if (chain.length >= 4) {
+        const llPts = smoothPolylineChaikin(chain.map(p => toLL(p.gx, p.gy)), 1);
+        state.ridgeLines.push(llPts);
+        // Guardar el punto más alto de esta cresta como candidato a cota dominante
+        chain.sort((a, b) => b.elev - a.elev);
+        const top = chain[0];
+        const topLL = toLL(top.gx, top.gy);
+        ridgePeaks.push({ lat: topLL.lat, lng: topLL.lng, elev: top.elev });
+      }
     }
-    return seg;
-  };
-  const fwd = walk(bestAng);
-  const bwd = walk((bestAng + 180) % 360).reverse();
-  return [...bwd, ...pts, ...fwd];
+  }
+
+  // Seleccionar hasta 8 cotas dominantes bien distribuidas sobre las crestas detectadas
+  ridgePeaks.sort((a, b) => b.elev - a.elev);
+  state.peaks = [];
+  for (const c of ridgePeaks) {
+    if (state.peaks.every(p => haversineM(p.lat, p.lng, c.lat, c.lng) > 550)) {
+      state.peaks.push(c);
+      if (state.peaks.length >= 8) break;
+    }
+  }
+
+  renderPeaksAndRidges();
+  showToast(`${state.ridgeLines.length} líneas de fe (crestas) y ${state.peaks.length} cotas dominantes detectadas.`, 'success');
 }
 
 function renderPeaksAndRidges() {
@@ -430,14 +613,12 @@ function renderPeaksAndRidges() {
   state.cmocGroups.ridges.clearLayers();
   state.cmocGroups.peaks.clearLayers();
 
-  // Líneas de Fe (Crestas)
   state.ridgeLines.forEach(line => {
     L.polyline(line.map(p => [p.lat, p.lng]), {
-      color: '#38bdf8', weight: 2.5, dashArray: '8,5', opacity: 0.85
-    }).bindTooltip('Línea de Fe / Cresta (arrastra las cotas a lo largo de esta línea)').addTo(state.cmocGroups.ridges);
+      color: '#38bdf8', weight: 2.6, dashArray: '7,4', opacity: 0.9
+    }).bindTooltip('Línea de Fe / Cresta topográfica (arrastra las cotas sobre ella)').addTo(state.cmocGroups.ridges);
   });
 
-  // Cotas Dominantes Arrastrables
   state.peaks.forEach((p, idx) => {
     const m = L.marker([p.lat, p.lng], {
       draggable: true,
@@ -448,7 +629,7 @@ function renderPeaksAndRidges() {
       })
     }).addTo(state.cmocGroups.peaks);
 
-    m.bindTooltip('Arrastra esta cota sobre la línea de fe para ubicar tu cresta militar; clic en modo Campo de Tiro para disparar desde aquí.');
+    m.bindTooltip('Cota arrastrable sobre la línea de fe; clic en modo Punto para disparar/observar desde aquí.');
     m.on('dragend', (ev) => {
       const pos = ev.target.getLatLng();
       const s = sampleDEMAt(pos.lat, pos.lng);
@@ -465,41 +646,43 @@ function renderPeaksAndRidges() {
 }
 
 // =========================================================================
-// MOTOR DE LÍNEA DE VISTA REAL (VIEWSHED PÍXEL A PÍXEL SOBRE DEM) — v9
+// MOTOR DE LÍNEA DE VISTA REAL (VIEWSHED PÍXEL A PÍXEL) + MODO NORMAL/REALISTA
 // =========================================================================
-// Verifica si el punto (tLat, tLng) es visible desde (oLat, oLng) sobre el DEM.
-// Incluye altura de observador (hObsAdd), altura de blanco (hTgtAdd) y tolerancia
-// vertical (clearanceM) para evitar falsos bloqueos por ruido del DEM (~30m) en valles planos.
+function setFireViewMode(mode) {
+  state.fireViewMode = mode;
+  const btnN = document.getElementById('btnFireModeNormal');
+  const btnR = document.getElementById('btnFireModeRealistic');
+  if (btnN && btnR) {
+    btnN.className = mode === 'normal'
+      ? 'py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/20 border border-rose-400/60 text-rose-200 cursor-pointer transition'
+      : 'py-1.5 rounded-lg text-[11px] font-semibold bg-obsidian-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer transition';
+    btnR.className = mode === 'realistic'
+      ? 'py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/20 border border-rose-400/60 text-rose-200 cursor-pointer transition'
+      : 'py-1.5 rounded-lg text-[11px] font-semibold bg-obsidian-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer transition';
+  }
+  computeKillZones();
+  renderFireAndKillZones();
+  showToast(`Modo cambiado a: ${mode === 'normal' ? 'Alcance Normal (Círculos completos)' : 'Alcance Realista (Relieve DEM)'}.`, 'info');
+}
+
 function isPointVisibleDEM(oLat, oLng, hObs, tLat, tLng, hTgt, distM, clearanceM = 4.5) {
   if (distM < 110) return true;
-  // Paso adaptativo (~60-75m por muestra, mínimo 10, máximo 50 pasos)
   const steps = Math.min(50, Math.max(10, Math.floor(distM / 70)));
-  const dLat = tLat - oLat;
-  const dLng = tLng - oLng;
-  const dH = hTgt - hObs;
-
+  const dLat = tLat - oLat, dLng = tLng - oLng, dH = hTgt - hObs;
   for (let k = 1; k < steps; k++) {
     const frac = k / steps;
     const midDist = distM * frac;
-    const mLat = oLat + dLat * frac;
-    const mLng = oLng + dLng * frac;
-    const sMid = sampleDEMAt(mLat, mLng);
+    const sMid = sampleDEMAt(oLat + dLat * frac, oLng + dLng * frac);
     if (!sMid) continue;
-    // Altura esperada de la línea de mira en este punto intermedio
     const losElev = hObs + dH * frac;
-    // Tolerancia adicional en faldas cercanas (< 350 m) para compensar el tamaño de celda DEM (~30 m)
     const nearBonus = midDist < 350 ? (1 - midDist / 350) * 6.0 : 0;
-    if (sMid.elev > losElev + clearanceM + nearBonus) {
-      return false;
-    }
+    if (sMid.elev > losElev + clearanceM + nearBonus) return false;
   }
   return true;
 }
 
-// Genera una máscara binaria (Uint8Array: 1=visible, 0=oculto, 255=fuera de rango/AO)
-// sobre el bounding box local de la circunferencia (o del AO para abrigos)
 function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
-  const { hObsAdd = 2.5, hTgtAdd = 1.8, clearanceM = 4.5, gridMax = 220, clipToAO = false } = opts;
+  const { hObsAdd = 3.5, hTgtAdd = 2.0, clearanceM = 5.0, gridMax = 180, clipToAO = false } = opts;
   const s0 = sampleDEMAt(oLat, oLng);
   const dLat = radiusM / 111320;
   const dLng = radiusM / (111320 * Math.cos(oLat * Math.PI / 180));
@@ -517,8 +700,7 @@ function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
   const outH = aspect >= 1 ? Math.max(40, Math.round(gridMax / aspect)) : gridMax;
 
   const mask = new Uint8Array(outW * outH);
-  mask.fill(255); // fuera de rango
-
+  mask.fill(255);
   const hasDem = Boolean(state.dem && s0);
   const hObs = hasDem ? (s0.elev + hObsAdd) : 0;
 
@@ -529,21 +711,12 @@ function computeViewshedGrid(oLat, oLng, radiusM, opts = {}) {
       const dist = haversineM(oLat, oLng, lat, lng);
       if (dist > radiusM) continue;
       if (clipToAO && state.vertices.length >= 3 && !pointInPolygon(lat, lng, state.vertices)) continue;
-
-      if (!hasDem) {
-        mask[py * outW + px] = 1;
-        continue;
-      }
+      if (!hasDem) { mask[py * outW + px] = 1; continue; }
       const sTgt = sampleDEMAt(lat, lng);
-      if (!sTgt) {
-        mask[py * outW + px] = 1;
-        continue;
-      }
-      const vis = isPointVisibleDEM(oLat, oLng, hObs, lat, lng, sTgt.elev + hTgtAdd, dist, clearanceM);
-      mask[py * outW + px] = vis ? 1 : 0;
+      if (!sTgt) { mask[py * outW + px] = 1; continue; }
+      mask[py * outW + px] = isPointVisibleDEM(oLat, oLng, hObs, lat, lng, sTgt.elev + hTgtAdd, dist, clearanceM) ? 1 : 0;
     }
   }
-
   return { width: outW, height: outH, bounds: { north, south, east, west }, mask };
 }
 
@@ -553,8 +726,6 @@ function buildMaskOverlayData(grid, rgb, alphaVal, targetMaskVal = 1) {
   const ctx = c.getContext('2d');
   const img = ctx.createImageData(width, height);
   const d = img.data;
-
-  // Pre-llenar RGB con alpha 0 para evitar halos negros en Google Earth
   for (let i = 0; i < width * height; i++) {
     const p = i * 4;
     d[p] = rgb[0]; d[p + 1] = rgb[1]; d[p + 2] = rgb[2];
@@ -564,6 +735,13 @@ function buildMaskOverlayData(grid, rgb, alphaVal, targetMaskVal = 1) {
   return { dataUrl: c.toDataURL('image/png'), rgba: new Uint8Array(d), width, height, bounds: grid.bounds };
 }
 
+function rebuildFireItemViewshed(f) {
+  const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
+  const rgb = f.side === 'blue' ? [56, 189, 248] : [248, 113, 113];
+  f.grid = grid;
+  f.overlay = buildMaskOverlayData(grid, rgb, 125, 1);
+}
+
 function placeFireViewshed(lat, lng) {
   const sel = document.getElementById('selWeapon').value;
   const radiusM = sel === 'custom' ? Math.max(100, Number(document.getElementById('inCustomRadius').value) || 1000) : Number(sel);
@@ -571,38 +749,26 @@ function placeFireViewshed(lat, lng) {
   const isObs = /visor|observaci|binocul/i.test(label);
   const pointType = isObs ? 'Punto de Observación' : 'Punto de Tiro';
 
-  const grid = computeViewshedGrid(lat, lng, radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
-  const rgb = state.cmocSide === 'blue' ? [56, 189, 248] : [248, 113, 113];
-  const overlay = buildMaskOverlayData(grid, rgb, 125, 1);
-
-  state.fireItems.push({
-    id: 'ct_' + Date.now(),
-    name: label,
-    pointType,
-    side: state.cmocSide,
-    lat, lng, radiusM,
-    grid,
-    overlay
-  });
+  const item = { id: 'ct_' + Date.now(), name: label, pointType, side: state.cmocSide, lat, lng, radiusM };
+  rebuildFireItemViewshed(item);
+  state.fireItems.push(item);
   computeKillZones();
   renderFireAndKillZones();
-  showToast(`Alcance real DEM calculado (${radiusM} m).`, 'success');
+  showToast(`${pointType} colocado (${radiusM} m).`, 'success');
 }
 
-// Calcula Zonas de Muerte reales por superposición de píxeles visibles de 2+ campos de tiro
 function computeKillZones() {
   state.killZones = [];
   if (state.fireItems.length < 2) return;
 
-  // Calcular bounding box común de todos los campos de tiro
   let north = -90, south = 90, east = -180, west = 180;
   state.fireItems.forEach(f => {
-    if (!f.grid) return;
-    const b = f.grid.bounds;
-    if (b.north > north) north = b.north;
-    if (b.south < south) south = b.south;
-    if (b.east  > east)  east  = b.east;
-    if (b.west  < west)  west  = b.west;
+    const dLat = f.radiusM / 111320;
+    const dLng = f.radiusM / (111320 * Math.cos(f.lat * Math.PI / 180));
+    if (f.lat + dLat > north) north = f.lat + dLat;
+    if (f.lat - dLat < south) south = f.lat - dLat;
+    if (f.lng + dLng > east)  east  = f.lng + dLng;
+    if (f.lng - dLng < west)  west  = f.lng - dLng;
   });
   if (north <= south || east <= west) return;
 
@@ -612,22 +778,31 @@ function computeKillZones() {
   const img = ctx.createImageData(outW, outH);
   const d = img.data;
 
+  const isNormal = state.fireViewMode === 'normal';
   let hitCount = 0, sumLat = 0, sumLng = 0;
+
   for (let py = 0; py < outH; py++) {
     const lat = north - (py / (outH - 1)) * (north - south);
     for (let px = 0; px < outW; px++) {
       const lng = west + (px / (outW - 1)) * (east - west);
       let visCnt = 0;
       for (const f of state.fireItems) {
-        const g = f.grid;
-        if (!g) continue;
-        const b = g.bounds;
-        if (lat > b.north || lat < b.south || lng < b.west || lng > b.east) continue;
-        const gx = Math.min(g.width - 1, Math.max(0, Math.floor((lng - b.west) / (b.east - b.west) * (g.width - 1))));
-        const gy = Math.min(g.height - 1, Math.max(0, Math.floor((b.north - lat) / (b.north - b.south) * (g.height - 1))));
-        if (g.mask[gy * g.width + gx] === 1) {
-          visCnt++;
-          if (visCnt >= 2) break;
+        if (isNormal) {
+          if (haversineM(f.lat, f.lng, lat, lng) <= f.radiusM) {
+            visCnt++;
+            if (visCnt >= 2) break;
+          }
+        } else {
+          const g = f.grid;
+          if (!g) continue;
+          const b = g.bounds;
+          if (lat > b.north || lat < b.south || lng < b.west || lng > b.east) continue;
+          const gx = Math.min(g.width - 1, Math.max(0, Math.floor((lng - b.west) / (b.east - b.west) * (g.width - 1))));
+          const gy = Math.min(g.height - 1, Math.max(0, Math.floor((b.north - lat) / (b.north - b.south) * (g.height - 1))));
+          if (g.mask[gy * g.width + gx] === 1) {
+            visCnt++;
+            if (visCnt >= 2) break;
+          }
         }
       }
       const p = (py * outW + px) * 4;
@@ -647,8 +822,7 @@ function computeKillZones() {
       id: 'zm_combined',
       center: [sumLat / hitCount, sumLng / hitCount],
       bounds: { north, south, east, west },
-      width: outW,
-      height: outH,
+      width: outW, height: outH,
       dataUrl: c.toDataURL('image/png'),
       rgba: new Uint8Array(d)
     });
@@ -659,24 +833,30 @@ function renderFireAndKillZones() {
   if (!state.cmocGroups) return;
   state.cmocGroups.fire.clearLayers();
   state.cmocGroups.kill.clearLayers();
+  const isNormal = state.fireViewMode === 'normal';
 
   state.fireItems.forEach((f, idx) => {
     const col = f.side === 'blue' ? '#38bdf8' : '#f87171';
     const delFn = () => { state.fireItems.splice(idx, 1); computeKillZones(); renderFireAndKillZones(); };
 
-    // 1. Circunferencia punteada de alcance máximo nominal
+    // 1. Circunferencia: rellena en Modo Normal, solo contorno punteado en Modo Realista
     const ring = L.circle([f.lat, f.lng], {
-      radius: f.radiusM, color: col, weight: 1.8, dashArray: '6,5', fillOpacity: 0.0
-    }).bindTooltip(`${f.name} — Rango máx: ${f.radiusM} m (Clic der. borrar)`).addTo(state.cmocGroups.fire);
+      radius: f.radiusM,
+      color: col,
+      weight: isNormal ? 2.2 : 1.8,
+      dashArray: isNormal ? '' : '6,5',
+      fillColor: col,
+      fillOpacity: isNormal ? 0.24 : 0.0
+    }).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m)`).addTo(state.cmocGroups.fire);
     attachCmocEraser(ring, delFn, f.name);
 
-    // 2. Sombreado real solo donde hay línea de vista/tiro
-    if (f.overlay && f.overlay.dataUrl) {
+    // 2. En Modo Realista, sombrear solo el viewshed real DEM
+    if (!isNormal && f.overlay && f.overlay.dataUrl) {
       const b = f.overlay.bounds;
       L.imageOverlay(f.overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.85, interactive: false }).addTo(state.cmocGroups.fire);
     }
 
-    // 3. Punto origen arrastrable con etiqueta clara (Punto de Observación / Punto de Tiro)
+    // 3. Pin arrastrable con etiqueta clara
     const ptLabel = f.pointType || (/visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro');
     const originPin = L.marker([f.lat, f.lng], {
       draggable: true,
@@ -685,21 +865,17 @@ function renderFireAndKillZones() {
         html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:rgba(9,14,26,0.94);border:1.5px solid ${col};color:#f8fafc;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.75);cursor:grab;"><span style="width:8px;height:8px;border-radius:50%;background:${col};display:inline-block;"></span>${ptLabel}</div>`,
         iconSize: [130, 22], iconAnchor: [65, 11]
       })
-    }).bindTooltip(`${ptLabel} — ${f.name} (Arrastra para mover o clic der. para borrar)`).addTo(state.cmocGroups.fire);
+    }).bindTooltip(`${ptLabel} — ${f.name} (Arrastra para mover)`).addTo(state.cmocGroups.fire);
     attachCmocEraser(originPin, delFn, `${ptLabel} (${f.name})`);
     originPin.on('dragend', (ev) => {
       const pos = ev.target.getLatLng();
       f.lat = pos.lat; f.lng = pos.lng;
-      const grid = computeViewshedGrid(f.lat, f.lng, f.radiusM, { hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.0, gridMax: 180, clipToAO: false });
-      const rgb = f.side === 'blue' ? [56, 189, 248] : [248, 113, 113];
-      f.grid = grid;
-      f.overlay = buildMaskOverlayData(grid, rgb, 125, 1);
+      rebuildFireItemViewshed(f);
       computeKillZones();
       renderFireAndKillZones();
     });
   });
 
-  // Zonas de Muerte reales
   state.killZones.forEach((z) => {
     const b = z.bounds;
     L.imageOverlay(z.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.88, interactive: false }).addTo(state.cmocGroups.kill);
@@ -711,18 +887,56 @@ function renderFireAndKillZones() {
       })
     }).addTo(state.cmocGroups.kill);
   });
+
+  renderFireList();
   updateCOCBadges();
 }
 
+function renderFireList() {
+  const el = document.getElementById('fireList');
+  if (!el) return;
+  if (!state.fireItems.length) {
+    el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin puntos de observación/tiro</div>';
+    return;
+  }
+  el.innerHTML = state.fireItems.map((f, i) => `
+    <div class="bg-obsidian-900 px-2 py-1.5 rounded space-y-0.5 border border-slate-800/80">
+      <div class="flex items-center justify-between gap-1">
+        <span class="truncate font-semibold ${f.side === 'blue' ? 'text-sky-300' : 'text-rose-300'}">${f.pointType}: ${f.name}</span>
+        <div class="flex gap-1.5 shrink-0">
+          <button type="button" onclick="focusFireItem(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
+          <button type="button" onclick="editFireItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
+          <button type="button" onclick="deleteFireItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
+        </div>
+      </div>
+      <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m</div>
+    </div>`).join('');
+}
+window.focusFireItem = (i) => { const f = state.fireItems[i]; if (f && state.cmocMap) state.cmocMap.setView([f.lat, f.lng], Math.max(state.cmocMap.getZoom(), 14)); };
+window.editFireItem = (i) => {
+  const f = state.fireItems[i]; if (!f) return;
+  const nn = prompt('Nombre / Arma o Sensor:', f.name);
+  if (nn !== null && nn.trim()) {
+    f.name = nn.trim();
+    f.pointType = /visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro';
+  }
+  const nr = prompt('Alcance / Radio (m):', f.radiusM);
+  if (nr !== null && !isNaN(Number(nr)) && Number(nr) >= 100) f.radiusM = Number(nr);
+  rebuildFireItemViewshed(f);
+  computeKillZones();
+  renderFireAndKillZones();
+};
+window.deleteFireItem = (i) => { state.fireItems.splice(i, 1); computeKillZones(); renderFireAndKillZones(); };
+
 // =========================================================================
-// 3. CUBIERTAS Y ABRIGOS (ABRIGOS POR LÍNEA DE VISTA INVERTIDA PRECISA + VEGETACIÓN)
+// 3. CUBIERTAS Y ABRIGOS (ABRIGOS POR LÍNEA DE VISTA INVERTIDA + VEGETACIÓN)
 // =========================================================================
 function placeShelterOrigin(lat, lng) {
   if (!state.dem) return showToast('Primero ejecuta "Analizar Relieve (DEM)" en la pestaña Terreno.', 'warn');
   const radiusM = Math.max(500, Number(document.getElementById('inShelterRadius')?.value) || 5000);
   state.shelterOrigin = { lat, lng, radiusM };
   computeInvertedShelterOverlay();
-  showToast(`Abrigos calculados (solo zonas realmente ocultas detrás de elevaciones en ${radiusM} m).`, 'success');
+  showToast(`Abrigos calculados desde el Punto de Vista del Enemigo (${radiusM} m).`, 'success');
 }
 
 function computeInvertedShelterOverlay() {
@@ -730,20 +944,16 @@ function computeInvertedShelterOverlay() {
   state.cmocGroups.shelter.clearLayers();
   const { lat: oLat, lng: oLng, radiusM } = state.shelterOrigin;
 
-  // Usa el mismo motor viewshed de alta precisión con tolerancia de ruido en valles y faldas (clearanceM = 5.5m)
   const grid = computeViewshedGrid(oLat, oLng, radiusM, {
     hObsAdd: 3.5, hTgtAdd: 2.0, clearanceM: 5.5, gridMax: 240, clipToAO: true
   });
-
-  // Pintar SOLO los píxeles con mask === 0 (ocultos detrás de una elevación real = ABRIGO)
   const overlay = buildMaskOverlayData(grid, [20, 184, 166], 145, 0);
   state.shelterRaw = { width: overlay.width, height: overlay.height, rgba: overlay.rgba, bounds: overlay.bounds };
 
   const b = overlay.bounds;
   L.imageOverlay(overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.78, interactive: false }).addTo(state.cmocGroups.shelter);
-
-  // Circunferencia de alcance visual y marcador arrastrable
   L.circle([oLat, oLng], { radius: radiusM, color: '#14b8a6', weight: 1.5, dashArray: '6,6', fillOpacity: 0.0 }).addTo(state.cmocGroups.shelter);
+
   const obsPin = L.marker([oLat, oLng], {
     draggable: true,
     icon: L.divIcon({

@@ -91,6 +91,7 @@ const state = {
 
   // Interfaz 3: COC / CMOC
   cmocMode: 'none', cmocSide: 'blue', cmStartPt: null, cmPreviewLayer: null,
+  fireViewMode: 'realistic', highlightedCmId: null,
   cmItems: [], ddaaItems: [], peaks: [], ridgeLines: [], fireItems: [], killZones: [], coverItems: [], shelterOrigin: null, shelterOverlay: null, shelterRaw: null, pcItems: [],
   cmocGroups: null
 };
