@@ -31,7 +31,7 @@ function updateCoordFormatUI() {
   if (mode === 'gms') document.getElementById('inputsGMS').classList.remove('hidden');
   if (mode === 'utm') document.getElementById('inputsUTM').classList.remove('hidden');
   if (mode === 'mgrs') document.getElementById('inputsMGRS').classList.remove('hidden');
-  rebuildAO(false); if (typeof renderFireList === 'function') renderFireList();
+  rebuildAO(false); if (typeof renderFireList === 'function') renderFireList(); if (typeof renderPeaksList === 'function') renderPeaksList();
 }
 
 function addPointBySelectedFormat() {

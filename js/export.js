@@ -260,9 +260,13 @@ const kmlCM = () => {
 
 const kmlDDAA = () => {
   if (!state.ddaaItems.length) return '';
-  return `<Folder><name>Direcciones de Aproximación (DDAA)</name>${state.ddaaItems.map(d =>
-    `<Placemark><name>${escXml(d.name)}</name><styleUrl>#${d.side}Style</styleUrl><LineString><coordinates>${coordsToKml(d.outline || [])}</coordinates></LineString></Placemark>`
-  ).join('')}</Folder>`;
+  if (typeof rebuildAllDdaaGeometries === 'function') rebuildAllDdaaGeometries();
+  return `<Folder><name>Direcciones de Aproximación (DDAA)</name>${state.ddaaItems.map(d => {
+    const lines = (d.polylines && d.polylines.length) ? d.polylines : (d.outline ? [d.outline] : []);
+    return `<Placemark><name>${escXml(d.name)}</name><styleUrl>#${d.side}Style</styleUrl><MultiGeometry>${
+      lines.map(l => `<LineString><coordinates>${coordsToKml(l)}</coordinates></LineString>`).join('')
+    }</MultiGeometry></Placemark>`;
+  }).join('')}</Folder>`;
 };
 
 const kmlFire = () => {

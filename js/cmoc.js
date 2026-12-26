@@ -1,9 +1,9 @@
 // =========================================================================
-// CMOC.JS — Interfaz 3: COC / CMOC Doctrinal (ME 1-132) — v11
+// CMOC.JS — Interfaz 3: COC / CMOC Doctrinal (ME 1-132) — v12
 // - Corredores (>——<) en modo continuo + brillo al seleccionar en lista
-// - DDAA: flechas huecas curvas (spline) + bifurcación limpia en ramas
-// - Líneas de Fe (Crestas) reales detectadas sobre toda la grilla DEM
-// - Observación y Campos de Tiro: Alcance Normal vs Realista (DEM) + listado con coordenadas
+// - DDAA: flechas huecas curvas + ramificación real en Y (un solo tronco limpio) + lista DDAA
+// - Líneas de Fe (Crestas) reales por flujo D8 sobre DEM invertido (cero bucles) + desplegable de cotas
+// - Observación y Campos de Tiro: Alcance Normal vs Realista + clic en nombre=editar, clic en tarjeta=iluminar
 // - Cubiertas y Abrigos: Abrigos por línea de vista invertida + Cubiertas de vegetación
 // =========================================================================
 
@@ -81,7 +81,6 @@ function attachCmocEraser(layer, onDelete, itemName) {
 }
 
 function setCMOCMode(mode) {
-  // Si se vuelve a pulsar el mismo botón (incluyendo cm_end cuando se pulsa cm_start), desactivar
   if (state.cmocMode === mode || (mode === 'cm_start' && state.cmocMode === 'cm_end')) {
     state.cmocMode = 'none';
   } else {
@@ -164,7 +163,6 @@ function buildCorridorGeometry(start, end, widthM) {
   return { axis: [start, end], forkStart: [sTop, start, sBot], forkEnd: [eTop, end, eBot], mid };
 }
 
-// Suavizado Chaikin para curvas suaves de DDAA
 function smoothPolylineChaikin(pts, iterations = 2) {
   let cur = pts;
   for (let it = 0; it < iterations; it++) {
@@ -181,14 +179,15 @@ function smoothPolylineChaikin(pts, iterations = 2) {
   return cur;
 }
 
-// Construye flecha hueca CURVA siguiendo la trayectoria de los corredores (y soporta bifurcación)
-function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
-  // Ordenar corredores según su proyección sobre la dirección general de avance
+// =========================================================================
+// CONSTRUCCIÓN DE FLECHAS HUECAS CURVAS Y RAMIFICADAS EN Y (ÁRBOL LIMPIO)
+// =========================================================================
+function computeSpineAndHalfW(corridors, startOverride = null) {
   let sumDx = 0, sumDy = 0;
   corridors.forEach(c => { const d = latLngDeltaM(c.start, c.end); sumDx += d.dx; sumDy += d.dy; });
   const mag = Math.sqrt(sumDx * sumDx + sumDy * sumDy) || 1;
   const gUx = sumDx / mag, gUy = sumDy / mag;
-  const ref = corridors[0].start;
+  const ref = startOverride || corridors[0].start;
 
   const sorted = [...corridors].sort((a, b) => {
     const ma = { lat: (a.start.lat + a.end.lat) / 2, lng: (a.start.lng + a.end.lng) / 2 };
@@ -197,7 +196,6 @@ function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
     return (da.dx * gUx + da.dy * gUy) - (db.dx * gUx + db.dy * gUy);
   });
 
-  // Agrupar corredores paralelos cercanos en "estaciones" a lo largo del eje
   const stations = [];
   sorted.forEach(c => {
     const mid = { lat: (c.start.lat + c.end.lat) / 2, lng: (c.start.lng + c.end.lng) / 2 };
@@ -212,9 +210,8 @@ function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
     }
   });
 
-  // Construir espina dorsal (spine) curva pasando por el centro de cada estación
   const rawSpine = [];
-  if (branchFromPt) rawSpine.push(branchFromPt);
+  if (startOverride) rawSpine.push(startOverride);
   else {
     const first = stations[0].items;
     rawSpine.push({
@@ -236,13 +233,11 @@ function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
 
   const spine = smoothPolylineChaikin(rawSpine, 2);
 
-  // Ancho envolvente basado en los corredores (más margen limpio)
-  let maxHalfW = 420;
+  let maxHalfW = 400;
   stations.forEach(st => {
     if (st.items.length === 1) {
-      maxHalfW = Math.max(maxHalfW, st.items[0].widthM * 0.58 + 140);
+      maxHalfW = Math.max(maxHalfW, st.items[0].widthM * 0.56 + 130);
     } else {
-      // Distancia transversal entre corredores paralelos + sus semianchos
       let spread = 0;
       for (let i = 0; i < st.items.length; i++) {
         for (let j = i + 1; j < st.items.length; j++) {
@@ -252,12 +247,15 @@ function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
         }
       }
       const avgW = st.items.reduce((s, c) => s + c.widthM, 0) / st.items.length;
-      maxHalfW = Math.max(maxHalfW, spread / 2 + avgW * 0.52 + 150);
+      maxHalfW = Math.max(maxHalfW, spread / 2 + avgW * 0.50 + 140);
     }
   });
 
-  // Calcular bordes izquierdo y derecho paralelos a la curva
-  const leftPts = [], rightPts = [];
+  return { spine, halfW: maxHalfW };
+}
+
+function offsetSpineWalls(spine, halfW) {
+  const left = [], right = [];
   for (let i = 0; i < spine.length; i++) {
     const prev = spine[Math.max(0, i - 1)];
     const next = spine[Math.min(spine.length - 1, i + 1)];
@@ -265,25 +263,160 @@ function buildCurvedDdaaArrow(corridors, branchFromPt = null) {
     const l = Math.sqrt(d.dx * d.dx + d.dy * d.dy) || 1;
     const ux = d.dx / l, uy = d.dy / l;
     const px = -uy, py = ux;
-    leftPts.push(offsetLatLngM(spine[i].lat, spine[i].lng, px * maxHalfW, py * maxHalfW));
-    rightPts.push(offsetLatLngM(spine[i].lat, spine[i].lng, -px * maxHalfW, -py * maxHalfW));
+    left.push(offsetLatLngM(spine[i].lat, spine[i].lng, px * halfW, py * halfW));
+    right.push(offsetLatLngM(spine[i].lat, spine[i].lng, -px * halfW, -py * halfW));
+  }
+  return { left, right };
+}
+
+function buildArrowHeadAtEnd(spine, halfW) {
+  const pEnd = spine[spine.length - 1], pPrev = spine[spine.length - 2] || spine[0];
+  const d = latLngDeltaM(pPrev, pEnd);
+  const l = Math.sqrt(d.dx * d.dx + d.dy * d.dy) || 1;
+  const ux = d.dx / l, uy = d.dy / l;
+  const px = -uy, py = ux;
+  const headHalfW = halfW * 1.36;
+  const headLen = Math.max(460, halfW * 1.12);
+  return {
+    wingLeft:  offsetLatLngM(pEnd.lat, pEnd.lng, px * headHalfW, py * headHalfW),
+    tip:       offsetLatLngM(pEnd.lat, pEnd.lng, ux * headLen, uy * headLen),
+    wingRight: offsetLatLngM(pEnd.lat, pEnd.lng, -px * headHalfW, -py * headHalfW)
+  };
+}
+
+// Reconstruye TODAS las DDAA: si 2+ comparten corredores base, construye un único
+// tronco común que se abre en ramas limpias en Y (sin paredes internas cruzadas)
+function rebuildAllDdaaGeometries() {
+  const cmById = {};
+  state.cmItems.forEach(c => { cmById[c.id] = c; });
+
+  // Agrupar DDAA conectadas por corredores compartidos del mismo bando
+  const visited = new Set();
+  const clusters = [];
+
+  for (let i = 0; i < state.ddaaItems.length; i++) {
+    if (visited.has(i)) continue;
+    const cluster = [i];
+    visited.add(i);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let j = 0; j < state.ddaaItems.length; j++) {
+        if (visited.has(j)) continue;
+        const dj = state.ddaaItems[j];
+        const shares = cluster.some(ci => {
+          const dc = state.ddaaItems[ci];
+          return dc.side === dj.side && (dc.cmIds || []).some(id => (dj.cmIds || []).includes(id));
+        });
+        if (shares) { cluster.push(j); visited.add(j); changed = true; }
+      }
+    }
+    clusters.push(cluster);
   }
 
-  // Punta de flecha en el extremo final siguiendo la tangente final
-  const pEnd = spine[spine.length - 1], pPrev = spine[spine.length - 2] || spine[0];
-  const dEnd = latLngDeltaM(pPrev, pEnd);
-  const lEnd = Math.sqrt(dEnd.dx * dEnd.dx + dEnd.dy * dEnd.dy) || 1;
-  const eUx = dEnd.dx / lEnd, eUy = dEnd.dy / lEnd;
-  const ePx = -eUy, ePy = eUx;
+  clusters.forEach(cluster => {
+    if (cluster.length === 1) {
+      const d = state.ddaaItems[cluster[0]];
+      const cms = (d.cmIds || []).map(id => cmById[id]).filter(Boolean);
+      if (cms.length < 1) { d.polylines = []; d.tip = null; return; }
+      const { spine, halfW } = computeSpineAndHalfW(cms, null);
+      const walls = offsetSpineWalls(spine, halfW);
+      const head = buildArrowHeadAtEnd(spine, halfW);
+      d.polylines = [[...walls.left, head.wingLeft, head.tip, head.wingRight, ...walls.right.reverse()]];
+      d.tip = head.tip;
+      d.isBranched = false;
+      return;
+    }
 
-  const headHalfW = maxHalfW * 1.38;
-  const headLen = Math.max(480, maxHalfW * 1.15);
-  const wingLeft  = offsetLatLngM(pEnd.lat, pEnd.lng, ePx * headHalfW, ePy * headHalfW);
-  const tip       = offsetLatLngM(pEnd.lat, pEnd.lng, eUx * headLen, eUy * headLen);
-  const wingRight = offsetLatLngM(pEnd.lat, pEnd.lng, -ePx * headHalfW, -ePy * headHalfW);
+    // Clúster ramificado (2+ DDAA que comparten corredores base)
+    const dList = cluster.map(idx => state.ddaaItems[idx]);
+    // Corredores comunes a todas las DDAA del clúster (el tronco)
+    let commonIds = [...(dList[0].cmIds || [])];
+    for (let k = 1; k < dList.length; k++) {
+      commonIds = commonIds.filter(id => (dList[k].cmIds || []).includes(id));
+    }
+    const trunkCms = commonIds.map(id => cmById[id]).filter(Boolean);
 
-  const outline = [...leftPts, wingLeft, tip, wingRight, ...rightPts.reverse()];
-  return { outline, tip, spine };
+    if (trunkCms.length === 0) {
+      // Fallback: dibujar cada una curva independiente
+      dList.forEach(d => {
+        const cms = (d.cmIds || []).map(id => cmById[id]).filter(Boolean);
+        if (!cms.length) return;
+        const { spine, halfW } = computeSpineAndHalfW(cms, null);
+        const walls = offsetSpineWalls(spine, halfW);
+        const head = buildArrowHeadAtEnd(spine, halfW);
+        d.polylines = [[...walls.left, head.wingLeft, head.tip, head.wingRight, ...walls.right.reverse()]];
+        d.tip = head.tip;
+        d.isBranched = false;
+      });
+      return;
+    }
+
+    // 1. Geometría del tronco común
+    const trunk = computeSpineAndHalfW(trunkCms, null);
+    const trunkWalls = offsetSpineWalls(trunk.spine, trunk.halfW);
+    const forkPt = trunk.spine[trunk.spine.length - 1];
+    const forkPrev = trunk.spine[trunk.spine.length - 2] || trunk.spine[0];
+    const td = latLngDeltaM(forkPrev, forkPt);
+    const tl = Math.sqrt(td.dx * td.dx + td.dy * td.dy) || 1;
+    const tUx = td.dx / tl, tUy = td.dy / tl;
+
+    // 2. Construir cada rama exclusiva desde forkPt y ordenarlas de izquierda a derecha
+    const branches = dList.map(d => {
+      const exclCms = (d.cmIds || []).filter(id => !commonIds.includes(id)).map(id => cmById[id]).filter(Boolean);
+      const useCms = exclCms.length ? exclCms : trunkCms;
+      const br = computeSpineAndHalfW(useCms, forkPt);
+      const brWalls = offsetSpineWalls(br.spine, br.halfW);
+      const head = buildArrowHeadAtEnd(br.spine, br.halfW);
+      const bd = latLngDeltaM(forkPt, head.tip);
+      // Ángulo relativo respecto a la dirección del tronco (positivo = izquierda, negativo = derecha)
+      const cross = tUx * bd.dy - tUy * bd.dx;
+      const dot = tUx * bd.dx + tUy * bd.dy;
+      const relAngle = Math.atan2(cross, dot);
+      return { d, br, brWalls, head, relAngle };
+    });
+
+    // Ordenar de izquierda (relAngle mayor) a derecha (relAngle menor)
+    branches.sort((a, b) => b.relAngle - a.relAngle);
+
+    // 3. Coser las paredes externas e internas en una verdadera Y hueca sin líneas cruzadas
+    // Limpiar polylines de todas y asignar segmentos limpios a cada DDAA
+    branches.forEach(b => { b.d.polylines = []; b.d.tip = b.head.tip; b.d.isBranched = true; });
+
+    // Rama más izquierda: lleva el borde izquierdo del tronco + borde izquierdo de la rama + punta
+    const firstB = branches[0];
+    const lastB = branches[branches.length - 1];
+
+    // Borde izquierdo continuo: tronco izquierdo → rama izquierda → punta izquierda
+    const leftOuter = [...trunkWalls.left, ...firstB.brWalls.left.slice(1), firstB.head.wingLeft, firstB.head.tip, firstB.head.wingRight];
+    firstB.d.polylines.push(leftOuter);
+
+    // Borde derecho continuo: punta derecha → rama derecha → tronco derecho (invertido)
+    const rightOuter = [lastB.head.wingLeft, lastB.head.tip, lastB.head.wingRight, ...[...lastB.brWalls.right].reverse(), ...[...trunkWalls.right].reverse().slice(1)];
+    lastB.d.polylines.push(rightOuter);
+
+    // Uniones en V internas entre cada par consecutivo de ramas (sin cruzar el tronco)
+    for (let k = 0; k < branches.length - 1; k++) {
+      const bLeft = branches[k];
+      const bRight = branches[k + 1];
+      // Punto de encuentro interior (crotch V) un poco adelante de forkPt
+      const pL = bLeft.brWalls.right[1] || bLeft.brWalls.right[0];
+      const pR = bRight.brWalls.left[1] || bRight.brWalls.left[0];
+      const vPt = { lat: (pL.lat + pR.lat) / 2, lng: (pL.lng + pR.lng) / 2 };
+
+      const innerLeftWall = [bLeft.head.wingRight, ...[...bLeft.brWalls.right.slice(1)].reverse(), vPt];
+      const innerRightWall = [vPt, ...bRight.brWalls.left.slice(1), bRight.head.wingLeft];
+
+      bLeft.d.polylines.push(innerLeftWall);
+      bRight.d.polylines.push(innerRightWall);
+    }
+
+    // Si hubiera ramas centrales (3+ ramas), agregar su punta de flecha
+    for (let k = 1; k < branches.length - 1; k++) {
+      const bm = branches[k];
+      bm.d.polylines.push([bm.head.wingLeft, bm.head.tip, bm.head.wingRight]);
+    }
+  });
 }
 
 // =========================================================================
@@ -340,7 +473,6 @@ function finalizeCM(start, end) {
     start, end, widthM, selected: true
   };
   state.cmItems.push(newItem);
-  // MODO CONTINUO: queda listo para el siguiente corredor sin desactivar el botón
   state.cmStartPt = null;
   state.cmocMode = 'cm_start';
   if (state.cmPreviewLayer && state.cmocMap) { state.cmocMap.removeLayer(state.cmPreviewLayer); state.cmPreviewLayer = null; }
@@ -353,44 +485,17 @@ function groupSelectedDDAA() {
   const sel = state.cmItems.filter(c => c.selected);
   if (sel.length < 2) return showToast('Selecciona al menos 2 Corredores para agrupar en DDAA.', 'warn');
 
-  const selIds = new Set(sel.map(c => c.id));
-  // Detectar si comparte corredores base con una DDAA ya existente (ramificación limpia)
-  let sharedParent = null;
-  let sharedCms = [];
-  for (const existing of state.ddaaItems) {
-    const common = sel.filter(c => (existing.cmIds || []).includes(c.id));
-    if (common.length > 0 && common.length < sel.length) {
-      sharedParent = existing;
-      sharedCms = common;
-      break;
-    }
-  }
-
-  let arrow;
-  if (sharedParent) {
-    const exclusive = sel.filter(c => !(sharedParent.cmIds || []).includes(c.id));
-    // Punto de bifurcación: extremo final promedio de los corredores compartidos
-    const branchPt = {
-      lat: sharedCms.reduce((s, c) => s + c.end.lat, 0) / sharedCms.length,
-      lng: sharedCms.reduce((s, c) => s + c.end.lng, 0) / sharedCms.length
-    };
-    arrow = buildCurvedDdaaArrow(exclusive, branchPt);
-    showToast(`Rama DDAA D-${state.ddaaItems.length + 1} bifurcada limpiamente desde ${sharedParent.name}.`, 'success');
-  } else {
-    arrow = buildCurvedDdaaArrow(sel, null);
-    showToast(`DDAA curva D-${state.ddaaItems.length + 1} generada envolviendo ${sel.length} corredores.`, 'success');
-  }
-
-  state.ddaaItems.push({
+  const ddaa = {
     id: 'ddaa_' + Date.now(),
     name: `D-${state.ddaaItems.length + 1}`,
     side: sel[0].side,
-    outline: arrow.outline,
-    tip: arrow.tip,
-    cmIds: [...selIds],
-    branchedFrom: sharedParent ? sharedParent.id : null
-  });
+    cmIds: sel.map(c => c.id),
+    polylines: [],
+    tip: null
+  };
+  state.ddaaItems.push(ddaa);
   renderCMAndDDAA();
+  showToast(`DDAA ${ddaa.name} creada (${sel.length} corredores).`, 'success');
 }
 
 window.highlightCM = function(cmId) {
@@ -403,12 +508,27 @@ window.highlightCM = function(cmId) {
   renderCMAndDDAA();
 };
 
+window.highlightDDAA = function(ddaaId) {
+  state.highlightedDdaaId = (state.highlightedDdaaId === ddaaId) ? null : ddaaId;
+  const target = state.ddaaItems.find(d => d.id === state.highlightedDdaaId);
+  if (target && target.tip && state.cmocMap) {
+    state.cmocMap.panTo([target.tip.lat, target.tip.lng], { animate: true });
+  }
+  renderCMAndDDAA();
+};
+
+window.deleteDDAA = function(idx) {
+  state.ddaaItems.splice(idx, 1);
+  renderCMAndDDAA();
+};
+
 function renderCMAndDDAA() {
   if (!state.cmocGroups) return;
+  rebuildAllDdaaGeometries();
   state.cmocGroups.cm.clearLayers();
   state.cmocGroups.ddaa.clearLayers();
 
-  // Corredores (>——<) con magnitud en el centro y brillo si está resaltado
+  // Corredores (>——<)
   state.cmItems.forEach((c, idx) => {
     const isHl = state.highlightedCmId === c.id;
     const col = c.side === 'blue' ? '#3b82f6' : '#ef4444';
@@ -416,7 +536,6 @@ function renderCMAndDDAA() {
     const delFn = () => { state.cmItems.splice(idx, 1); renderCMAndDDAA(); };
 
     if (isHl) {
-      // Halo brillante dorado para identificar claramente el corredor seleccionado en la lista
       L.polyline(g.axis.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
       L.polyline(g.forkStart.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
       L.polyline(g.forkEnd.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 10, opacity: 0.65, interactive: false }).addTo(state.cmocGroups.cm);
@@ -440,27 +559,35 @@ function renderCMAndDDAA() {
     attachCmocEraser(symMarker, delFn, c.name);
   });
 
-  // DDAA (Flechas huecas curvas / ramificadas)
+  // DDAA (Flechas huecas curvas / ramificadas en Y limpia)
   state.ddaaItems.forEach((d, idx) => {
+    const isHl = state.highlightedDdaaId === d.id;
     const col = d.side === 'blue' ? '#2563eb' : '#dc2626';
     const delFn = () => { state.ddaaItems.splice(idx, 1); renderCMAndDDAA(); };
-    if (d.outline && d.outline.length >= 4) {
-      const l = L.polyline(d.outline.map(p => [p.lat, p.lng]), { color: col, weight: 4.5, opacity: 0.92 })
+
+    (d.polylines || []).forEach(line => {
+      if (line.length < 2) return;
+      if (isHl) {
+        L.polyline(line.map(p => [p.lat, p.lng]), { color: '#facc15', weight: 11, opacity: 0.55, interactive: false }).addTo(state.cmocGroups.ddaa);
+      }
+      const l = L.polyline(line.map(p => [p.lat, p.lng]), { color: isHl ? '#fef08a' : col, weight: 4.5, opacity: 0.94 })
         .bindTooltip(`DDAA ${d.name} (${d.cmIds?.length || 2} CM) (Clic der. borrar)`).addTo(state.cmocGroups.ddaa);
       attachCmocEraser(l, delFn, `DDAA ${d.name}`);
-      if (d.tip) {
-        const tm = L.marker([d.tip.lat, d.tip.lng], {
-          icon: L.divIcon({
-            className: '',
-            html: `<div class="px-2 py-0.5 rounded bg-obsidian-950 border-2 ${d.side === 'blue' ? 'border-blue-400 text-blue-300' : 'border-rose-400 text-rose-300'} font-mono-tac text-[11px] font-extrabold">${d.name}</div>`,
-            iconSize: [42, 22], iconAnchor: [21, 11]
-          })
-        }).addTo(state.cmocGroups.ddaa);
-        attachCmocEraser(tm, delFn, `DDAA ${d.name}`);
-      }
+    });
+
+    if (d.tip) {
+      const tm = L.marker([d.tip.lat, d.tip.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="px-2 py-0.5 rounded bg-obsidian-950 border-2 ${isHl ? 'border-amber-400 text-amber-200' : (d.side === 'blue' ? 'border-blue-400 text-blue-300' : 'border-rose-400 text-rose-300')} font-mono-tac text-[11px] font-extrabold">${d.name}</div>`,
+          iconSize: [42, 22], iconAnchor: [21, 11]
+        })
+      }).addTo(state.cmocGroups.ddaa);
+      attachCmocEraser(tm, delFn, `DDAA ${d.name}`);
     }
   });
 
+  // Lista CM
   const list = document.getElementById('cmList');
   list.innerHTML = !state.cmItems.length ? '<div class="text-center italic py-1 text-slate-500">Sin Corredores</div>' : state.cmItems.map((c, i) => {
     const isHl = state.highlightedCmId === c.id;
@@ -473,23 +600,36 @@ function renderCMAndDDAA() {
       <span class="font-mono-tac text-[10px] ${isHl ? 'text-amber-300 font-bold' : 'text-slate-400'}">${c.widthM}m</span>
     </div>`;
   }).join('');
+
+  // Lista DDAA
+  const dList = document.getElementById('ddaaList');
+  if (dList) {
+    dList.innerHTML = !state.ddaaItems.length ? '<div class="text-center italic py-1 text-slate-500">Sin DDAA creadas</div>' : state.ddaaItems.map((d, i) => {
+      const isHl = state.highlightedDdaaId === d.id;
+      return `
+      <div onclick="highlightDDAA('${d.id}')" class="flex items-center justify-between px-2 py-1 rounded cursor-pointer transition ${isHl ? 'bg-amber-500/20 border border-amber-400/70' : 'bg-obsidian-900 hover:bg-slate-800/90 border border-transparent'}">
+        <span class="truncate font-semibold ${isHl ? 'text-amber-200' : (d.side === 'blue' ? 'text-blue-300' : 'text-rose-300')}">${d.name} <span class="text-[9.5px] text-slate-400 font-normal">(${d.cmIds?.length || 0} CM${d.isBranched ? ' · Rama' : ''})</span></span>
+        <button type="button" onclick="event.stopPropagation(); deleteDDAA(${i})" title="Eliminar DDAA" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer ml-1">✕</button>
+      </div>`;
+    }).join('');
+  }
   updateCOCBadges();
 }
 window.toggleCMSelect = function(i, val) { if (state.cmItems[i]) state.cmItems[i].selected = val; };
 
 // =========================================================================
-// 2. LÍNEAS DE FE (CRESTAS TOPOGRÁFICAS REALES SOBRE TODA LA GRILLA DEM)
+// 2. LÍNEAS DE FE (CRESTAS REALES POR FLUJO D8 SOBRE DEM INVERTIDO — CERO BUCLES)
 // =========================================================================
 function detectPeaks() {
   if (!state.dem) return showToast('Ejecuta "Analizar Relieve (DEM)" en la pestaña Terreno primero.', 'warn');
   const { width: W, height: H, bounds, elev } = state.dem;
 
-  // 1. Grilla de trabajo submuestreada (~95px) con suavizado para extraer crestas limpias
-  const gSize = 95;
+  // 1. Grilla de trabajo (~90px) + 2 pasadas de suavizado 3x3
+  const gSize = 90;
   const aspect = W / H;
   const gW = aspect >= 1 ? gSize : Math.max(30, Math.round(gSize * aspect));
   const gH = aspect >= 1 ? Math.max(30, Math.round(gSize / aspect)) : gSize;
-  const gElev = new Float32Array(gW * gH);
+  let gElev = new Float32Array(gW * gH);
   const gInAO = new Uint8Array(gW * gH);
 
   let minE = Infinity, maxE = -Infinity;
@@ -509,103 +649,166 @@ function detectPeaks() {
     }
   }
 
-  // Suavizado 3x3 para eliminar micro-ruido
-  const sm = new Float32Array(gW * gH);
+  for (let pass = 0; pass < 2; pass++) {
+    const next = new Float32Array(gElev);
+    for (let y = 1; y < gH - 1; y++) {
+      for (let x = 1; x < gW - 1; x++) {
+        let s = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += gElev[(y + dy) * gW + (x + dx)];
+        next[y * gW + x] = s / 9;
+      }
+    }
+    gElev = next;
+  }
+
+  // 2. Flujo D8 sobre DEM INVERTIDO: invE = maxE - gElev
+  //    Las crestas (filos superiores) se convierten en "cauces" donde converge el flujo.
+  const N = gW * gH;
+  const invE = new Float32Array(N);
+  for (let i = 0; i < N; i++) invE[i] = maxE - gElev[i];
+
+  const flowTo = new Int32Array(N);
+  flowTo.fill(-1);
+  const inDegree = new Int32Array(N);
+
+  const offsets = [[-1, -1, 1.414], [0, -1, 1], [1, -1, 1.414], [-1, 0, 1], [1, 0, 1], [-1, 1, 1.414], [0, 1, 1], [1, 1, 1.414]];
   for (let y = 1; y < gH - 1; y++) {
     for (let x = 1; x < gW - 1; x++) {
-      let s = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += gElev[(y + dy) * gW + (x + dx)];
-      sm[y * gW + x] = s / 9;
-    }
-  }
-
-  // 2. Detectar celdas de cresta (filo superior donde el terreno cae hacia ambos lados en al menos un eje)
-  const isRidge = new Uint8Array(gW * gH);
-  const elevFloor = minE + (maxE - minE) * 0.22; // descartar lomas mínimas en el fondo del valle
-  const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]]; // 4 ejes ortogonales/diagonales
-
-  for (let y = 2; y < gH - 2; y++) {
-    for (let x = 2; x < gW - 2; x++) {
       const idx = y * gW + x;
-      if (!gInAO[idx] || sm[idx] < elevFloor) continue;
-      const e0 = sm[idx];
-      // Comprobar si es máximo transversal en alguno de los 4 ejes (con caída real a ambos lados)
-      let ridgeScore = 0;
-      for (const [dx, dy] of dirs) {
-        const eA = sm[(y + dy * 2) * gW + (x + dx * 2)];
-        const eB = sm[(y - dy * 2) * gW + (x - dx * 2)];
-        const dropA = e0 - eA, dropB = e0 - eB;
-        if (dropA > 3.5 && dropB > 3.5) {
-          ridgeScore = Math.max(ridgeScore, Math.min(dropA, dropB));
-        }
+      if (!gInAO[idx]) continue;
+      let bestSlope = 0, bestTarget = -1;
+      const e0 = invE[idx];
+      for (const [dx, dy, dist] of offsets) {
+        const ni = (y + dy) * gW + (x + dx);
+        if (!gInAO[ni]) continue;
+        const sl = (e0 - invE[ni]) / dist;
+        if (sl > bestSlope) { bestSlope = sl; bestTarget = ni; }
       }
-      if (ridgeScore > 4.5) isRidge[idx] = 1;
+      if (bestTarget >= 0) {
+        flowTo[idx] = bestTarget;
+        inDegree[bestTarget]++;
+      }
     }
   }
 
-  // 3. Encadenar celdas de cresta en polilíneas continuas (principales y secundarias)
-  const visited = new Uint8Array(gW * gH);
-  const toLL = (gx, gy) => ({
-    lat: bounds.north - (gy / (gH - 1)) * (bounds.north - bounds.south),
-    lng: bounds.west + (gx / (gW - 1)) * (bounds.east - bounds.west)
-  });
+  // 3. Acumulación de flujo topológica (DAG garantizado: CERO bucles posibles)
+  const accum = new Float32Array(N);
+  accum.fill(1);
+  const queue = [];
+  for (let i = 0; i < N; i++) if (gInAO[i] && inDegree[i] === 0) queue.push(i);
+  let head = 0;
+  while (head < queue.length) {
+    const u = queue[head++];
+    const v = flowTo[u];
+    if (v >= 0) {
+      accum[v] += accum[u];
+      inDegree[v]--;
+      if (inDegree[v] === 0) queue.push(v);
+    }
+  }
 
+  // 4. Extraer líneas de fe (crestas) donde el flujo invertido converge sobre terreno elevado
+  const elevFloor = minE + (maxE - minE) * 0.20;
+  const ridgeThresh = 14;
+  const isRidge = new Uint8Array(N);
+  const ridgeInDeg = new Int32Array(N);
+
+  for (let i = 0; i < N; i++) {
+    if (gInAO[i] && accum[i] >= ridgeThresh && gElev[i] >= elevFloor) {
+      isRidge[i] = 1;
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    if (isRidge[i] && flowTo[i] >= 0 && isRidge[flowTo[i]]) {
+      ridgeInDeg[flowTo[i]]++;
+    }
+  }
+
+  const toLL = (idx) => {
+    const gx = idx % gW, gy = Math.floor(idx / gW);
+    return {
+      lat: bounds.north - (gy / (gH - 1)) * (bounds.north - bounds.south),
+      lng: bounds.west + (gx / (gW - 1)) * (bounds.east - bounds.west)
+    };
+  };
+
+  // Trazar cada rama de cresta desde sus nacientes (ridgeInDeg === 0) siguiendo flowTo
   state.ridgeLines = [];
-  const ridgePeaks = [];
+  const traced = new Uint8Array(N);
+  const starts = [];
+  for (let i = 0; i < N; i++) if (isRidge[i] && ridgeInDeg[i] === 0) starts.push(i);
+  // Ordenar nacientes por elevación descendente para priorizar las crestas principales
+  starts.sort((a, b) => gElev[b] - gElev[a]);
 
-  for (let y = 2; y < gH - 2; y++) {
-    for (let x = 2; x < gW - 2; x++) {
-      const startIdx = y * gW + x;
-      if (!isRidge[startIdx] || visited[startIdx]) continue;
-
-      // Caminar siguiendo celdas de cresta vecinas (priorizando la más alta)
-      const chain = [];
-      let cx = x, cy = y;
-      while (true) {
-        const ci = cy * gW + cx;
-        visited[ci] = 1;
-        chain.push({ gx: cx, gy: cy, elev: sm[ci] });
-
-        let bestNx = -1, bestNy = -1, bestE = -Infinity;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = cx + dx, ny = cy + dy;
-            if (nx < 2 || nx >= gW - 2 || ny < 2 || ny >= gH - 2) continue;
-            const ni = ny * gW + nx;
-            if (isRidge[ni] && !visited[ni] && sm[ni] > bestE) {
-              bestE = sm[ni]; bestNx = nx; bestNy = ny;
-            }
-          }
-        }
-        if (bestNx < 0) break;
-        cx = bestNx; cy = bestNy;
-      }
-
-      if (chain.length >= 4) {
-        const llPts = smoothPolylineChaikin(chain.map(p => toLL(p.gx, p.gy)), 1);
-        state.ridgeLines.push(llPts);
-        // Guardar el punto más alto de esta cresta como candidato a cota dominante
-        chain.sort((a, b) => b.elev - a.elev);
-        const top = chain[0];
-        const topLL = toLL(top.gx, top.gy);
-        ridgePeaks.push({ lat: topLL.lat, lng: topLL.lng, elev: top.elev });
-      }
+  for (const sIdx of starts) {
+    const chain = [];
+    let cur = sIdx;
+    while (cur >= 0 && isRidge[cur]) {
+      chain.push(toLL(cur));
+      if (traced[cur]) break; // se une limpiamente a una cresta ya trazada (sin duplicar ni hacer bucles)
+      traced[cur] = 1;
+      cur = flowTo[cur];
+    }
+    if (chain.length >= 4) {
+      state.ridgeLines.push(smoothPolylineChaikin(chain, 1));
     }
   }
 
-  // Seleccionar hasta 8 cotas dominantes bien distribuidas sobre las crestas detectadas
-  ridgePeaks.sort((a, b) => b.elev - a.elev);
+  // 5. Detectar Cotas Dominantes (máximos locales sobre las crestas)
+  const peakCands = [];
+  for (let i = 0; i < N; i++) {
+    if (isRidge[i] && flowTo[i] === -1) {
+      const ll = toLL(i);
+      peakCands.push({ lat: ll.lat, lng: ll.lng, elev: gElev[i] });
+    }
+  }
+  // Complementar con los puntos más altos del AO si hubiera pocos sumideros
+  for (let i = 0; i < N; i++) {
+    if (isRidge[i]) {
+      const ll = toLL(i);
+      peakCands.push({ lat: ll.lat, lng: ll.lng, elev: gElev[i] });
+    }
+  }
+  peakCands.sort((a, b) => b.elev - a.elev);
   state.peaks = [];
-  for (const c of ridgePeaks) {
-    if (state.peaks.every(p => haversineM(p.lat, p.lng, c.lat, c.lng) > 550)) {
+  for (const c of peakCands) {
+    if (state.peaks.every(p => haversineM(p.lat, p.lng, c.lat, c.lng) > 520)) {
       state.peaks.push(c);
       if (state.peaks.length >= 8) break;
     }
   }
 
   renderPeaksAndRidges();
-  showToast(`${state.ridgeLines.length} líneas de fe (crestas) y ${state.peaks.length} cotas dominantes detectadas.`, 'success');
+  showToast(`${state.ridgeLines.length} líneas de fe (crestas reales) y ${state.peaks.length} cotas dominantes.`, 'success');
+}
+
+window.highlightPeak = function(idx) {
+  state.highlightedPeakIdx = (state.highlightedPeakIdx === idx) ? null : idx;
+  const p = state.peaks[idx];
+  if (p && state.cmocMap) state.cmocMap.setView([p.lat, p.lng], Math.max(state.cmocMap.getZoom(), 14));
+  renderPeaksAndRidges();
+};
+
+function renderPeaksList() {
+  const sum = document.getElementById('peaksDropdownSummary');
+  const el = document.getElementById('peaksList');
+  if (sum) sum.textContent = `Listado de Cotas Dominantes (${state.peaks.length})`;
+  if (!el) return;
+  if (!state.peaks.length) {
+    el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin cotas detectadas</div>';
+    return;
+  }
+  el.innerHTML = state.peaks.map((p, i) => {
+    const isHl = state.highlightedPeakIdx === i;
+    return `
+    <div onclick="highlightPeak(${i})" class="flex items-center justify-between gap-1 px-2 py-1 rounded cursor-pointer transition ${isHl ? 'bg-amber-500/20 border border-amber-400/70' : 'bg-obsidian-900 hover:bg-slate-800/90 border border-transparent'}">
+      <div class="truncate">
+        <span class="font-bold ${isHl ? 'text-amber-300' : 'text-sky-300'}">▲ Cota ${i + 1}: ${Math.round(p.elev)} m</span>
+        <div class="text-[9px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(p.lat, p.lng, state.coordMode)}</div>
+      </div>
+      <span class="text-emerald-400 text-[10px] shrink-0">◎</span>
+    </div>`;
+  }).join('');
 }
 
 function renderPeaksAndRidges() {
@@ -615,21 +818,22 @@ function renderPeaksAndRidges() {
 
   state.ridgeLines.forEach(line => {
     L.polyline(line.map(p => [p.lat, p.lng]), {
-      color: '#38bdf8', weight: 2.6, dashArray: '7,4', opacity: 0.9
-    }).bindTooltip('Línea de Fe / Cresta topográfica (arrastra las cotas sobre ella)').addTo(state.cmocGroups.ridges);
+      color: '#38bdf8', weight: 2.6, dashArray: '7,4', opacity: 0.92
+    }).bindTooltip('Línea de Fe / Cresta topográfica').addTo(state.cmocGroups.ridges);
   });
 
   state.peaks.forEach((p, idx) => {
+    const isHl = state.highlightedPeakIdx === idx;
     const m = L.marker([p.lat, p.lng], {
       draggable: true,
       icon: L.divIcon({
         className: '',
-        html: `<div class="peak-icon" style="cursor:grab;">▲ ${Math.round(p.elev)}m</div>`,
-        iconSize: [72, 22], iconAnchor: [36, 11]
+        html: `<div class="peak-icon" style="cursor:grab;${isHl ? 'border:2px solid #facc15;box-shadow:0 0 14px #facc15;color:#fef08a;' : ''}">▲ ${Math.round(p.elev)}m</div>`,
+        iconSize: [74, 22], iconAnchor: [37, 11]
       })
     }).addTo(state.cmocGroups.peaks);
 
-    m.bindTooltip('Cota arrastrable sobre la línea de fe; clic en modo Punto para disparar/observar desde aquí.');
+    m.bindTooltip(`Cota ${idx + 1} (${Math.round(p.elev)} msnm) — Arrastrable sobre la línea de fe`);
     m.on('dragend', (ev) => {
       const pos = ev.target.getLatLng();
       const s = sampleDEMAt(pos.lat, pos.lng);
@@ -643,6 +847,8 @@ function renderPeaksAndRidges() {
       if (state.cmocMode === 'fire') placeFireViewshed(p.lat, p.lng);
     });
   });
+
+  renderPeaksList();
 }
 
 // =========================================================================
@@ -829,6 +1035,13 @@ function computeKillZones() {
   }
 }
 
+window.highlightFireItem = function(fireId) {
+  state.highlightedFireId = (state.highlightedFireId === fireId) ? null : fireId;
+  const f = state.fireItems.find(x => x.id === state.highlightedFireId);
+  if (f && state.cmocMap) state.cmocMap.panTo([f.lat, f.lng], { animate: true });
+  renderFireAndKillZones();
+};
+
 function renderFireAndKillZones() {
   if (!state.cmocGroups) return;
   state.cmocGroups.fire.clearLayers();
@@ -836,33 +1049,36 @@ function renderFireAndKillZones() {
   const isNormal = state.fireViewMode === 'normal';
 
   state.fireItems.forEach((f, idx) => {
+    const isHl = state.highlightedFireId === f.id;
     const col = f.side === 'blue' ? '#38bdf8' : '#f87171';
     const delFn = () => { state.fireItems.splice(idx, 1); computeKillZones(); renderFireAndKillZones(); };
 
-    // 1. Circunferencia: rellena en Modo Normal, solo contorno punteado en Modo Realista
+    // Halo dorado si está iluminado desde la lista
+    if (isHl) {
+      L.circle([f.lat, f.lng], { radius: f.radiusM, color: '#facc15', weight: 6, opacity: 0.6, fillOpacity: 0.0, interactive: false }).addTo(state.cmocGroups.fire);
+    }
+
     const ring = L.circle([f.lat, f.lng], {
       radius: f.radiusM,
-      color: col,
-      weight: isNormal ? 2.2 : 1.8,
+      color: isHl ? '#fef08a' : col,
+      weight: isHl ? 3 : (isNormal ? 2.2 : 1.8),
       dashArray: isNormal ? '' : '6,5',
       fillColor: col,
       fillOpacity: isNormal ? 0.24 : 0.0
     }).bindTooltip(`${f.pointType} — ${f.name} (${f.radiusM} m)`).addTo(state.cmocGroups.fire);
     attachCmocEraser(ring, delFn, f.name);
 
-    // 2. En Modo Realista, sombrear solo el viewshed real DEM
     if (!isNormal && f.overlay && f.overlay.dataUrl) {
       const b = f.overlay.bounds;
       L.imageOverlay(f.overlay.dataUrl, [[b.south, b.west], [b.north, b.east]], { opacity: 0.85, interactive: false }).addTo(state.cmocGroups.fire);
     }
 
-    // 3. Pin arrastrable con etiqueta clara
     const ptLabel = f.pointType || (/visor|observaci|binocul/i.test(f.name) ? 'Punto de Observación' : 'Punto de Tiro');
     const originPin = L.marker([f.lat, f.lng], {
       draggable: true,
       icon: L.divIcon({
         className: '',
-        html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:rgba(9,14,26,0.94);border:1.5px solid ${col};color:#f8fafc;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.75);cursor:grab;"><span style="width:8px;height:8px;border-radius:50%;background:${col};display:inline-block;"></span>${ptLabel}</div>`,
+        html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:rgba(9,14,26,0.95);border:${isHl ? '2px solid #facc15' : '1.5px solid ' + col};color:${isHl ? '#fef08a' : '#f8fafc'};font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:${isHl ? '0 0 16px #facc15' : '0 3px 10px rgba(0,0,0,0.75)'};cursor:grab;"><span style="width:8px;height:8px;border-radius:50%;background:${isHl ? '#facc15' : col};display:inline-block;"></span>${ptLabel}</div>`,
         iconSize: [130, 22], iconAnchor: [65, 11]
       })
     }).bindTooltip(`${ptLabel} — ${f.name} (Arrastra para mover)`).addTo(state.cmocGroups.fire);
@@ -892,6 +1108,10 @@ function renderFireAndKillZones() {
   updateCOCBadges();
 }
 
+// Lista de Observación/Tiro:
+// - Clic SOLO sobre el nombre = editar
+// - Clic en cualquier otra parte de la tarjeta = iluminar/ubicar en el mapa
+// - Clic en ✕ = eliminar
 function renderFireList() {
   const el = document.getElementById('fireList');
   if (!el) return;
@@ -899,20 +1119,19 @@ function renderFireList() {
     el.innerHTML = '<div class="text-center italic py-1 text-slate-500">Sin puntos de observación/tiro</div>';
     return;
   }
-  el.innerHTML = state.fireItems.map((f, i) => `
-    <div class="bg-obsidian-900 px-2 py-1.5 rounded space-y-0.5 border border-slate-800/80">
+  el.innerHTML = state.fireItems.map((f, i) => {
+    const isHl = state.highlightedFireId === f.id;
+    return `
+    <div onclick="highlightFireItem('${f.id}')" class="px-2 py-1.5 rounded space-y-0.5 cursor-pointer transition ${isHl ? 'bg-amber-500/20 border border-amber-400/70' : 'bg-obsidian-900 hover:bg-slate-800/90 border border-slate-800/80'}">
       <div class="flex items-center justify-between gap-1">
-        <span class="truncate font-semibold ${f.side === 'blue' ? 'text-sky-300' : 'text-rose-300'}">${f.pointType}: ${f.name}</span>
-        <div class="flex gap-1.5 shrink-0">
-          <button type="button" onclick="focusFireItem(${i})" title="Ubicar" class="text-emerald-400 hover:text-emerald-200 cursor-pointer">◎</button>
-          <button type="button" onclick="editFireItem(${i})" title="Editar" class="text-sky-400 hover:text-sky-200 cursor-pointer">✎</button>
-          <button type="button" onclick="deleteFireItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
-        </div>
+        <span onclick="event.stopPropagation(); editFireItem(${i})" title="Clic en el nombre para editar" class="truncate font-semibold underline decoration-dotted underline-offset-2 hover:text-white ${isHl ? 'text-amber-200' : (f.side === 'blue' ? 'text-sky-300' : 'text-rose-300')}">${f.pointType}: ${f.name}</span>
+        <button type="button" onclick="event.stopPropagation(); deleteFireItem(${i})" title="Eliminar" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer shrink-0 ml-1">✕</button>
       </div>
       <div class="text-[9.5px] font-mono-tac text-slate-400 truncate">${formatCoordByMode(f.lat, f.lng, state.coordMode)} · ${f.radiusM}m</div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
-window.focusFireItem = (i) => { const f = state.fireItems[i]; if (f && state.cmocMap) state.cmocMap.setView([f.lat, f.lng], Math.max(state.cmocMap.getZoom(), 14)); };
+
 window.editFireItem = (i) => {
   const f = state.fireItems[i]; if (!f) return;
   const nn = prompt('Nombre / Arma o Sensor:', f.name);

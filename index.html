@@ -826,6 +826,12 @@
                 class="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-300 text-xs font-bold cursor-pointer">
                 Agrupar Seleccionados en DDAA (2+ CM)
               </button>
+              <div class="space-y-1">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Direcciones de Aproximación (DDAA)</div>
+                <div id="ddaaList" class="max-h-24 overflow-y-auto space-y-1 bg-obsidian-950/70 border border-slate-800 rounded-lg p-1.5 text-[10.5px] text-slate-300">
+                  <div class="text-center italic py-1 text-slate-500">Sin DDAA creadas</div>
+                </div>
+              </div>
               <div class="grid grid-cols-2 gap-1.5">
                 <button id="btnClearCM" type="button" class="py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer">Limpiar</button>
                 <button id="btnExportCMKMZ" type="button" class="py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold cursor-pointer">KMZ CM/DDAA</button>
@@ -844,6 +850,14 @@
                 class="w-full py-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/45 text-indigo-300 text-xs font-semibold cursor-pointer">
                 ▲ Cotas Dominantes + Líneas de Fe
               </button>
+              <details id="peaksDropdown" class="bg-obsidian-950/70 border border-slate-800 rounded-lg overflow-hidden">
+                <summary id="peaksDropdownSummary" class="px-2.5 py-1.5 text-[10.5px] font-semibold text-indigo-300 cursor-pointer select-none hover:bg-slate-800/60">
+                  Listado de Cotas Dominantes (0)
+                </summary>
+                <div id="peaksList" class="max-h-28 overflow-y-auto space-y-1 p-1.5 border-t border-slate-800/80 text-[10px] text-slate-300">
+                  <div class="text-center italic py-1 text-slate-500">Sin cotas detectadas</div>
+                </div>
+              </details>
               <div class="grid grid-cols-2 gap-1.5">
                 <select id="selWeapon" class="bg-obsidian-950 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-white">
                   <option value="500">Fusil (500 m)</option>
